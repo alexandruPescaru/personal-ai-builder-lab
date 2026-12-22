@@ -21,18 +21,19 @@ $DeploymentRoleId = 'c3b38b15-7cc9-4c8f-9f4b-2e5a5e8d1101'
 $ReaderRoleId = 'c3b38b15-7cc9-4c8f-9f4b-2e5a5e8d1102'
 $DiagnosticsRoleId = 'c3b38b15-7cc9-4c8f-9f4b-2e5a5e8d1103'
 
-function Az([string[]]$CliArgs) {
-    $out = & az @CliArgs 2>&1
+function Invoke-AzCli([string[]]$CliArgs) {
+    $azCommand = Get-Command az -CommandType Application -ErrorAction Stop | Select-Object -First 1
+    $out = & $azCommand.Source @CliArgs 2>&1
     if ($LASTEXITCODE -ne 0) { throw "az $($CliArgs -join ' ') failed: $($out -join "`n")" }
     return ($out -join "`n")
 }
-function Tsv([string[]]$CliArgs) { return (Az ($CliArgs + @('--output','tsv'))).Trim() }
+function Tsv([string[]]$CliArgs) { return (Invoke-AzCli ($CliArgs + @('--output','tsv'))).Trim() }
 
-$account = Az @('account','show','--output','json') | ConvertFrom-Json
+$account = Invoke-AzCli @('account','show','--output','json') | ConvertFrom-Json
 if ($account.id -ne $SubscriptionId -or $account.tenantId -ne $TenantId) {
     throw "Select the expected tenant and subscription first: az account set --subscription $SubscriptionId"
 }
-$rg = Az @('group','show','--name',$ResourceGroup,'--output','json') | ConvertFrom-Json
+$rg = Invoke-AzCli @('group','show','--name',$ResourceGroup,'--output','json') | ConvertFrom-Json
 $acaId = Tsv @('resource','show','--resource-group',$ResourceGroup,'--name','cae-aibuilder-dev-swe-vnet','--resource-type','Microsoft.App/managedEnvironments','--query','id')
 $lawId = Tsv @('resource','show','--resource-group',$ResourceGroup,'--name','law-aibuilder-dev-swe','--resource-type','Microsoft.OperationalInsights/workspaces','--query','id')
 if (-not $acaId -or -not $lawId) { throw 'Expected ACA environment or Log Analytics workspace not found.' }
@@ -56,7 +57,7 @@ if (-not $Apply) {
 function Ensure-Role([string]$Name,[string]$Id,[string[]]$Actions,[string]$Scope) {
     $found = Tsv @('role','definition','list','--name',$Name,'--query','[0].id')
     if ($found) {
-        $current = Az @('role','definition','list','--name',$Name,'--output','json') | ConvertFrom-Json
+        $current = Invoke-AzCli @('role','definition','list','--name',$Name,'--output','json') | ConvertFrom-Json
         $actual = @($current[0].permissions | ForEach-Object { $_.actions } | ForEach-Object { $_ } | Sort-Object)
         $expected = @($Actions | Sort-Object)
         if (($actual -join '|') -ne ($expected -join '|')) { throw "Role '$Name' exists with different actions. Review manually; no update attempted." }
@@ -66,29 +67,29 @@ function Ensure-Role([string]$Name,[string]$Id,[string[]]$Actions,[string]$Scope
     $tmp = Join-Path $env:TEMP ("aibl-role-" + [guid]::NewGuid() + ".json")
     try {
         $def | ConvertTo-Json -Depth 8 | Set-Content -Path $tmp -Encoding utf8
-        Az @('role','definition','create','--role-definition',$tmp) | Out-Null
+        Invoke-AzCli @('role','definition','create','--role-definition',$tmp) | Out-Null
     } finally { if (Test-Path $tmp) { Remove-Item $tmp -Force } }
     return $Id
 }
 function Ensure-Assignment([string]$Principal,[string]$RoleId,[string]$Scope) {
     $existing = Tsv @('role','assignment','list','--assignee-object-id',$Principal,'--scope',$Scope,'--all','--query',"[?contains(roleDefinitionId, '$RoleId')] | [0].id")
     if (-not $existing) {
-        Az @('role','assignment','create','--assignee-object-id',$Principal,'--assignee-principal-type','ServicePrincipal','--role',$RoleId,'--scope',$Scope) | Out-Null
+        Invoke-AzCli @('role','assignment','create','--assignee-object-id',$Principal,'--assignee-principal-type','ServicePrincipal','--role',$RoleId,'--scope',$Scope) | Out-Null
     }
 }
 function Ensure-Fic([string]$Identity,[string]$Name,[string]$Subject) {
     $found = Tsv @('identity','federated-credential','list','--identity-name',$Identity,'--resource-group',$ResourceGroup,'--query',"[?name=='$Name'] | [0].name")
     if ($found) {
-        $fic = Az @('identity','federated-credential','show','--identity-name',$Identity,'--resource-group',$ResourceGroup,'--name',$Name,'--output','json') | ConvertFrom-Json
+        $fic = Invoke-AzCli @('identity','federated-credential','show','--identity-name',$Identity,'--resource-group',$ResourceGroup,'--name',$Name,'--output','json') | ConvertFrom-Json
         if ($fic.issuer -ne $Issuer -or $fic.subject -ne $Subject -or $fic.audiences -notcontains $Audience) { throw "Federated credential '$Name' exists but does not match expected trust. No update attempted." }
     } else {
-        Az @('identity','federated-credential','create','--identity-name',$Identity,'--resource-group',$ResourceGroup,'--name',$Name,'--issuer',$Issuer,'--subject',$Subject,'--audiences',$Audience) | Out-Null
+        Invoke-AzCli @('identity','federated-credential','create','--identity-name',$Identity,'--resource-group',$ResourceGroup,'--name',$Name,'--issuer',$Issuer,'--subject',$Subject,'--audiences',$Audience) | Out-Null
     }
 }
 
 foreach ($name in @($PlanName,$DeployName)) {
     if (-not (Tsv @('identity','list','--resource-group',$ResourceGroup,'--query',"[?name=='$name'] | [0].id"))) {
-        Az @('identity','create','--name',$name,'--resource-group',$ResourceGroup,'--location',$Location) | Out-Null
+        Invoke-AzCli @('identity','create','--name',$name,'--resource-group',$ResourceGroup,'--location',$Location) | Out-Null
     }
 }
 $rgScope = $rg.id
@@ -97,7 +98,7 @@ $readerRole = Ensure-Role 'AI Builder Lab Infrastructure Reader' $ReaderRoleId @
 $diagnosticsRole = Ensure-Role 'AI Builder Lab ACA Diagnostics Editor' $DiagnosticsRoleId @('Microsoft.Insights/diagnosticSettings/read','Microsoft.Insights/diagnosticSettings/write') $rgScope
 
 foreach ($name in @($PlanName,$DeployName)) {
-    $mi = Az @('identity','show','--name',$name,'--resource-group',$ResourceGroup,'--output','json') | ConvertFrom-Json
+    $mi = Invoke-AzCli @('identity','show','--name',$name,'--resource-group',$ResourceGroup,'--output','json') | ConvertFrom-Json
     Ensure-Assignment $mi.principalId $deploymentRole $rgScope
     Ensure-Assignment $mi.principalId $readerRole $rgScope
     Ensure-Assignment $mi.principalId $diagnosticsRole $acaId
@@ -105,8 +106,8 @@ foreach ($name in @($PlanName,$DeployName)) {
 Ensure-Fic $PlanName 'github-infrastructure-plan' $PlanSubject
 Ensure-Fic $DeployName 'github-infrastructure-deploy' $DeploySubject
 
-$plan = Az @('identity','show','--name',$PlanName,'--resource-group',$ResourceGroup,'--output','json') | ConvertFrom-Json
-$deploy = Az @('identity','show','--name',$DeployName,'--resource-group',$ResourceGroup,'--output','json') | ConvertFrom-Json
+$plan = Invoke-AzCli @('identity','show','--name',$PlanName,'--resource-group',$ResourceGroup,'--output','json') | ConvertFrom-Json
+$deploy = Invoke-AzCli @('identity','show','--name',$DeployName,'--resource-group',$ResourceGroup,'--output','json') | ConvertFrom-Json
 Write-Host "`nSet these GitHub environment variables manually:"
 Write-Host "infrastructure-plan:   AZURE_CLIENT_ID=$($plan.clientId)"
 Write-Host "infrastructure-deploy: AZURE_CLIENT_ID=$($deploy.clientId)"
