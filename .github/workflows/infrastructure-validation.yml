@@ -1,0 +1,51 @@
+name: Infrastructure validation
+
+on:
+  pull_request:
+    paths:
+      - "infrastructure/bicep/**"
+      - ".github/workflows/infrastructure-validation.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "infrastructure/bicep/**"
+      - ".github/workflows/infrastructure-validation.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infrastructure-validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bicep-validation:
+    name: Bicep validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Bicep
+        run: |
+          az bicep install
+          az bicep version
+
+      - name: Build Bicep template
+        run: |
+          az bicep build \
+            --file infrastructure/bicep/main.bicep \
+            --outfile "${RUNNER_TEMP}/main.json"
+
+      - name: Lint Bicep template
+        run: |
+          az bicep lint --file infrastructure/bicep/main.bicep
+
+      - name: Build development parameter file
+        run: |
+          az bicep build-params \
+            --file infrastructure/bicep/parameters/dev.bicepparam \
+            --outfile "${RUNNER_TEMP}/dev.parameters.json"

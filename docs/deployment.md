@@ -15,23 +15,40 @@ Do not use a deployment command until the What-If output has been reviewed. Dest
 
 ## Current Bicep baseline
 
-The first template manages only the diagnostic setting on cae-aibuilder-dev-swe-vnet, targeting law-aibuilder-dev-swe. It references existing resources and does not create or delete infrastructure.
+The first template manages only the diagnostic setting on `cae-aibuilder-dev-swe-vnet`, targeting `law-aibuilder-dev-swe`. It references existing resources and does not create or delete infrastructure.
 
 Local validation:
 
     az bicep build --file .\infrastructure\bicep\main.bicep
+    az bicep lint --file .\infrastructure\bicep\main.bicep
+    az bicep build-params --file .\infrastructure\bicep\parameters\dev.bicepparam
+
+Run What-If before every deployment:
 
     az deployment group what-if --resource-group rg-aibuilder-dev-swe --template-file .\infrastructure\bicep\main.bicep --parameters .\infrastructure\bicep\parameters\dev.bicepparam
 
 Only deploy after reviewing What-If output:
 
-    az deployment group create --resource-group rg-aibuilder-dev-swe --template-file .\infrastructure\bicep\main.bicep --parameters .\infrastructure\bicep\parameters\dev.bicepparam
+    az deployment group create --resource-group rg-aibuilder-dev-swe --mode Incremental --template-file .\infrastructure\bicep\main.bicep --parameters .\infrastructure\bicep\parameters\dev.bicepparam
 
-## CI/CD direction
+## GitHub Actions
 
-- Pull requests: Bicep build and lint, plus What-If once GitHub OIDC is configured.
-- Main branch: protected merge after required checks and human review.
-- Deployment: GitHub Actions using OIDC and an approval-protected environment.
-- No long-lived Azure client secret in GitHub.
+The repository contains three infrastructure workflows:
 
-The CI workflow and OIDC federation are not part of the initial scaffold. Add them after repository validation and Azure identity configuration are planned.
+- `infrastructure-validation.yml`: Bicep build, lint and parameter-file compilation on infrastructure pull requests and pushes to main.
+- `infrastructure-what-if.yml`: Azure What-If on infrastructure pull requests using a read-only federated identity.
+- `infrastructure-deploy.yml`: manual deployment from main. It runs What-If first and waits for approval in the `infrastructure-deploy` GitHub environment before applying changes.
+
+See [GitHub Actions and Azure OIDC](github-actions-azure-oidc.md) for identity, federation, permissions and environment setup.
+
+The workflows are not operational until the two Azure identities, their role assignments, federated credentials, GitHub environment variables and deployment approval rules are configured.
+
+## Deployment safety
+
+- Do not store long-lived Azure client secrets in GitHub.
+- Use separate plan and deployment identities.
+- Keep the plan identity read-only.
+- Scope the deployment identity to the development resource group.
+- Require a human reviewer before the deployment job starts.
+- Do not deploy from a feature branch.
+- Do not bypass What-If review or environment protection.
