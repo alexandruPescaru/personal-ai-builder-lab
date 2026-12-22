@@ -14,7 +14,7 @@
 - **Telegram interface:** accepts commands and sends status notifications.
 - **n8n orchestrator:** validates requests, routes work, coordinates specialist workflows and tracks approvals.
 - **Storage Queues:** provide asynchronous task dispatch and result signaling.
-- **PostgreSQL:** stores workflow state, task metadata and execution history.
+- **PostgreSQL:** stores workflow state, task metadata, leases and execution history.
 - **Specialist agents:** perform research, product, validation, architecture, development, QA and evaluation tasks.
 - **Container Apps Jobs:** execute bounded coding and test tasks in isolated containers.
 - **GitHub:** stores source, skills, prompts, workflow definitions, ADRs, issues and pull requests.
@@ -24,17 +24,24 @@
 ## Execution flow
 
 1. The interface submits a request to the orchestrator.
-2. The orchestrator creates a task record and dispatches a queue message.
-3. A worker claims the task and runs the required skill or coding workflow.
-4. The worker stores outputs and evidence, then updates task status.
-5. Code changes are pushed to a feature branch and submitted as a pull request.
-6. GitHub Actions runs automated checks.
-7. A human reviews and approves merge or deployment.
-8. The result and evaluation evidence are returned to the user.
+2. The orchestrator validates the task envelope and creates a task record in PostgreSQL.
+3. The orchestrator dispatches a task ID to Azure Storage Queue.
+4. A worker claims the task with a database lease and runs the required skill.
+5. The worker stores outputs and evidence, then updates task status.
+6. Code changes are pushed to a feature branch and submitted as a pull request.
+7. GitHub Actions runs automated checks.
+8. A human reviews and approves merge or deployment.
+9. The result and evaluation evidence are returned to the user.
 
 ## Execution isolation
 
 Coding and test workloads should use on-demand Container Apps Jobs. Avoid persistent, always-on coding workers. Each task should have a bounded execution identity, resource limits, timeout and artifact boundary.
+
+## Task and result contracts
+
+The queue transport uses versioned JSON Schema contracts in `contracts/`. PostgreSQL is the source of truth for task state; queue messages are notifications and dispatch signals, not authoritative state. Duplicate delivery is expected and handled with task IDs and worker leases.
+
+See `docs/orchestration-and-worker-contracts.md`.
 
 ## Regional placement
 
