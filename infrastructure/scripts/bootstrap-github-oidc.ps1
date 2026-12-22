@@ -16,9 +16,10 @@ $DeployName = 'id-aibuilder-github-deploy-swe'
 $PlanSubject = "repo:${Repo}:environment:infrastructure-plan"
 $DeploySubject = "repo:${Repo}:environment:infrastructure-deploy"
 
-# Stable IDs for these custom role definitions.
-$DeploymentRoleId = 'c3b38b15-7cc9-4c8f-9f4b-2e5a5e8d1101'
-$ReaderRoleId = 'c3b38b15-7cc9-4c8f-9f4b-2e5a5e8d1102'
+# Stable IDs for custom role definitions. Reader is the Azure built-in role.
+$WhatIfRoleId = 'c3b38b15-7cc9-4c8f-9f4b-2e5a5e8d1101'
+$DeploymentRoleId = 'c3b38b15-7cc9-4c8f-9f4b-2e5a5e8d1102'
+$ReaderRoleId = 'acdd72a7-3385-48ef-bd42-f606fba81ae7'
 $DiagnosticsRoleId = 'c3b38b15-7cc9-4c8f-9f4b-2e5a5e8d1103'
 
 function Invoke-AzCli([string[]]$CliArgs) {
@@ -44,11 +45,11 @@ Write-Host "ACA diagnostic-settings scope: $acaId"
 Write-Host "Log Analytics workspace: $lawId"
 Write-Host "Plan OIDC subject: $PlanSubject"
 Write-Host "Deploy OIDC subject: $DeploySubject"
-Write-Host 'Roles for BOTH identities:'
-Write-Host ' - Resource group: Microsoft.Resources/deployments/* and resourceGroups/read'
-Write-Host ' - Resource group: read access to ACA managed environments and Log Analytics workspaces'
-Write-Host ' - Target ACA environment only: diagnosticSettings/read and diagnosticSettings/write'
-Write-Warning 'Important: Azure What-If requires the same target-resource write permissions as deployment. The plan identity is NOT read-only. Its diagnostic-settings write access is scoped to this one ACA environment.'
+Write-Host 'Planned permissions:'
+Write-Host ' - Plan identity: Reader on this resource group + Microsoft.Resources/deployments/whatIf/action only'
+Write-Host ' - Deploy identity: Reader on this resource group + explicit ARM deployment operations'
+Write-Host ' - Deploy identity only: diagnosticSettings/read and write on the target ACA environment'
+Write-Warning 'The What-If workflow must use --validation-level ProviderNoRbac. This lets the plan identity preview with Reader plus the What-If action, without target-resource write access.'
 if (-not $Apply) {
     Write-Host 'PREVIEW ONLY. No Azure changes made. Re-run with -Apply to create the configuration.'
     exit 0
@@ -93,16 +94,31 @@ foreach ($name in @($PlanName,$DeployName)) {
     }
 }
 $rgScope = $rg.id
-$deploymentRole = Ensure-Role 'AI Builder Lab Deployment Operations' $DeploymentRoleId @('Microsoft.Resources/deployments/*','Microsoft.Resources/subscriptions/resourceGroups/read') $rgScope
-$readerRole = Ensure-Role 'AI Builder Lab Infrastructure Reader' $ReaderRoleId @('Microsoft.App/managedEnvironments/read','Microsoft.OperationalInsights/workspaces/read') $rgScope
+$whatIfRole = Ensure-Role 'AI Builder Lab What-If' $WhatIfRoleId @('Microsoft.Resources/deployments/whatIf/action') $rgScope
+$deploymentRole = Ensure-Role 'AI Builder Lab Deployment Operations' $DeploymentRoleId @(
+    'Microsoft.Resources/deployments/read',
+    'Microsoft.Resources/deployments/write',
+    'Microsoft.Resources/deployments/validate/action',
+    'Microsoft.Resources/deployments/whatIf/action',
+    'Microsoft.Resources/deployments/operations/read',
+    'Microsoft.Resources/deployments/operationstatuses/read',
+    'Microsoft.Resources/subscriptions/resourceGroups/read'
+) $rgScope
 $diagnosticsRole = Ensure-Role 'AI Builder Lab ACA Diagnostics Editor' $DiagnosticsRoleId @('Microsoft.Insights/diagnosticSettings/read','Microsoft.Insights/diagnosticSettings/write') $rgScope
 
-foreach ($name in @($PlanName,$DeployName)) {
-    $mi = Invoke-AzCli @('identity','show','--name',$name,'--resource-group',$ResourceGroup,'--output','json') | ConvertFrom-Json
-    Ensure-Assignment $mi.principalId $deploymentRole $rgScope
-    Ensure-Assignment $mi.principalId $readerRole $rgScope
-    Ensure-Assignment $mi.principalId $diagnosticsRole $acaId
-}
+$plan = Invoke-AzCli @('identity','show','--name',$PlanName,'--resource-group',$ResourceGroup,'--output','json') | ConvertFrom-Json
+$deploy = Invoke-AzCli @('identity','show','--name',$DeployName,'--resource-group',$ResourceGroup,'--output','json') | ConvertFrom-Json
+
+# Both identities can inspect resources in this RG. Only the plan identity can
+# invoke What-If. Only the deploy identity can create ARM deployments or write
+# the diagnostic setting, and that resource write is scoped to the ACA target.
+Ensure-Assignment $plan.principalId $ReaderRoleId $rgScope
+Ensure-Assignment $plan.principalId $whatIfRole $rgScope
+
+Ensure-Assignment $deploy.principalId $ReaderRoleId $rgScope
+Ensure-Assignment $deploy.principalId $deploymentRole $rgScope
+Ensure-Assignment $deploy.principalId $diagnosticsRole $acaId
+
 Ensure-Fic $PlanName 'github-infrastructure-plan' $PlanSubject
 Ensure-Fic $DeployName 'github-infrastructure-deploy' $DeploySubject
 
