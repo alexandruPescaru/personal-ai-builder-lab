@@ -1,0 +1,35 @@
+# Telegram interface
+
+## Bot setup
+1. Create a bot with Telegram's BotFather.
+2. Store the token in Key Vault and create an n8n credential through the n8n UI.
+3. Record the numeric Telegram user ID and private chat ID for the authorized operator.
+4. Add those IDs to the runtime allowlist configuration. Do not infer identity from display name or username.
+5. Test only with a private chat.
+6. Configure the public HTTPS webhook after the ACA application is deployed.
+
+Never commit the bot token, webhook secret or exported n8n credential data.
+
+## Initial command vocabulary
+- `/start`: show available commands and explain that the bot is private.
+- `/help`: show command syntax.
+- `/new <objective>`: submit a research, product, architecture, validation or coding task.
+- `/status <task-id>`: retrieve authoritative task status.
+- `/cancel <task-id>`: request cancellation if the task has not passed a non-cancellable stage.
+- `/approve <approval-id>`: approve only the specific action described in the approval request.
+- `/reject <approval-id>`: reject the specific action.
+
+The parser must reject unknown commands, malformed IDs, oversized messages and unauthorized senders.
+
+## Authorization
+Authorization is based on numeric Telegram user ID and chat ID. Default policy:
+- Only the configured operator user ID.
+- Only a private chat with the configured chat ID.
+- No groups or channels.
+- No permissions granted by message content.
+- No command may approve its own request or alter the allowlist.
+
+Every approval message must include the action, target, relevant diff/What-If summary, expiry and approval ID. An approval token is single-use and bound to one task/action.
+
+## Response behavior
+Return a task ID immediately after durable task creation and queue dispatch. Report progress from persisted state, not in-memory workflow execution. Never report success until the worker result is persisted and validated.
