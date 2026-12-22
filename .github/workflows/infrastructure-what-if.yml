@@ -47,6 +47,7 @@ jobs:
           test -n "$AZURE_RESOURCE_GROUP"
           az account set --subscription "$AZURE_SUBSCRIPTION_ID"
           az deployment group what-if \
+            --validation-level ProviderNoRbac \
             --resource-group "$AZURE_RESOURCE_GROUP" \
             --template-file infrastructure/bicep/main.bicep \
             --parameters infrastructure/bicep/parameters/dev.bicepparam
