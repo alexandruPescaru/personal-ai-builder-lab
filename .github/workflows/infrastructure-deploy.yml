@@ -46,14 +46,13 @@ jobs:
           az_version="$(az version --query '"azure-cli"' --output tsv)"
           python - "$az_version" <<'PY'
           import sys
-          from packaging.version import Version
-          actual = Version(sys.argv[1])
-          minimum = Version("2.76.0")
+          actual = tuple(int(part) for part in sys.argv[1].split(".")[:3])
+          minimum = (2, 76, 0)
           if actual < minimum:
               raise SystemExit(
-                  f"Azure CLI {actual} is too old; ProviderNoRbac requires {minimum} or newer."
+                  f"Azure CLI {sys.argv[1]} is too old; ProviderNoRbac requires 2.76.0 or newer."
               )
-          print(f"Azure CLI {actual} supports ProviderNoRbac.")
+          print(f"Azure CLI {sys.argv[1]} supports ProviderNoRbac.")
           PY
 
       - name: Sign in to Azure with read-only OIDC identity
