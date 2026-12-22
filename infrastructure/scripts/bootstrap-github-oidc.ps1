@@ -87,7 +87,7 @@ function Ensure-Fic([string]$Identity,[string]$Name,[string]$Subject) {
 }
 
 foreach ($name in @($PlanName,$DeployName)) {
-    if (-not (Tsv @('identity','show','--name',$name,'--resource-group',$ResourceGroup,'--query','id'))) {
+    if (-not (Tsv @('identity','list','--resource-group',$ResourceGroup,'--query',"[?name=='$name'] | [0].id"))) {
         Az @('identity','create','--name',$name,'--resource-group',$ResourceGroup,'--location',$Location) | Out-Null
     }
 }
