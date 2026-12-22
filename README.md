@@ -6,257 +6,234 @@
 ![Platform](https://img.shields.io/badge/platform-Microsoft%20Azure-0078D4?logo=microsoftazure)
 ![Engineering](https://img.shields.io/badge/engineering-GitHub%20native-181717?logo=github)
 ![AI](https://img.shields.io/badge/AI-Agentic%20Development-8250df)
-![Budget](https://img.shields.io/badge/Azure%20credit-%E2%82%AC130%2Fmonth-0078D4)
 
-**Personal AI Builder Lab** is a mobile-first, Azure-powered agentic development environment designed to turn ideas into researched, specified, built, tested and deployed software products.
+Personal AI Builder Lab is a mobile-first engineering environment for turning ideas into researched, specified, implemented, tested and deployed software.
 
-It combines AI models, autonomous coding agents, reusable agent skills, workflow orchestration and cloud infrastructure into a practical system for the complete product development lifecycle.
+The lab combines agent workflows, reusable skills, isolated coding workers, GitHub-native engineering practices and Azure infrastructure. It is designed as a practical system for product discovery and software delivery, not as a collection of agents without clear ownership.
 
-The ambition:
-
-**Make building software as easy as describing what should exist, while maintaining the engineering discipline required to ship it.**
+**GitHub is the source of truth. Azure provides model access, orchestration dependencies and isolated execution. Human approval controls consequential changes.**
 
 ---
 
-## The vision
+## Goals and operating principles
 
-An idea submitted from a handheld device should be enough to initiate a complete product development workflow.
+- Start and monitor work from a mobile interface.
+- Use agents for research, product discovery, architecture, implementation and quality checks.
+- Keep tasks, artifacts, decisions, code and delivery history inspectable.
+- Run coding and test workloads in isolated, on-demand containers.
+- Use GitHub branches and pull requests as the engineering boundary.
+- Require explicit approval for merges, deployments and high-impact infrastructure changes.
+- Allow agents to propose improvements to their own skills and workflows through pull requests. Do not allow silent self-modification.
+- Prefer managed services when they reduce operational burden without creating disproportionate cost or lock-in.
 
-The system researches the opportunity, investigates competitors, assesses technical feasibility and produces a product specification.
+## Target architecture
 
-A coding agent takes over implementation, creates a feature branch, writes tests and opens a pull request.
+    iPhone / Telegram
+           |
+           v
+      n8n orchestrator <------> Azure model services
+           |
+           v
+    Task and state coordination <------> GitHub
+       |              |
+       v              v
+    Storage Queues   PostgreSQL
+       |
+       v
+    On-demand Azure Container Apps Jobs
+       |
+       v
+    Specialist agents and Codex CLI
+       |
+       v
+    Feature branch -> Pull request -> GitHub Actions
+                                      |
+                                      v
+                               Human approval
+                                      |
+                                      v
+                                Deployment
 
-Automated quality gates validate the changes. A human reviews the result, approves the release and receives a link to the deployed application.
+The diagram describes the target operating model. Not every component is deployed yet. See the current infrastructure inventory in infrastructure/docs/current-inventory.md for verified Azure state.
 
-GitHub remains the engineering system of record. Azure provides the execution and AI infrastructure. The human remains in control of consequential decisions.
+### Main components
 
-## Architecture
-
-```mermaid
-flowchart TD
-    A["📱Telegram"] --> B["Workflow Orchestration"]
-    B --> C["Research and Product Agents"]
-    C --> D["Azure AI Foundry"]
-    D --> E["PRD and Technical Design"]
-    E --> F["Azure Queue"]
-    F --> G["Container Apps Agent Worker"]
-    G --> H["Codex CLI"]
-    H --> I["GitHub Feature Branch"]
-    I --> J["Pull Request"]
-    J --> K["GitHub Actions"]
-    K --> L{"Human Approval"}
-    L -->|Changes requested| G
-    L -->|Approved| M["Azure Deployment"]
-    M --> N["Live Application"]
-```
-
-## Technology stack
-
-| Layer | Technology | Responsibility |
+| Component | Responsibility | Status |
 |---|---|---|
-| Mobile interface | Telegram | Commands and notifications |
-| Orchestration | n8n Community Edition | Workflow coordination |
-| AI platform | Azure AI Foundry | Model access and inference |
-| Coding agent | OpenAI Codex CLI | Autonomous implementation |
-| Interactive AI | ChatGPT subscription | Human-led coding and experimentation |
-| Azure coding inference | Azure OpenAI | Unattended coding workloads |
-| Agent execution | Azure Container Apps | Isolated container workers |
-| Task messaging | Azure Storage Queue | Asynchronous task dispatch |
-| Workflow database | Azure Database for PostgreSQL | State and execution history |
-| Secrets | Azure Key Vault | Credentials and API keys |
-| Container registry | Azure Container Registry | Private container images |
-| Source control | GitHub | Issues, branches, PRs and releases |
-| CI/CD | GitHub Actions | Automated validation and deployment |
-| Frontend hosting | Azure Static Web Apps | Web application hosting |
-| Backend hosting | Azure Container Apps | APIs and application services |
-| Monitoring | Azure Monitor | Logs and operational visibility |
+| Telegram | Mobile commands, progress and notifications | Planned |
+| n8n | Workflow orchestration and routing | Planned |
+| Specialist agents | Research, product, architecture, engineering and quality tasks | Planned |
+| Azure model services | Model inference for agent workflows | Design / deployment pending |
+| Azure Storage Queues | Asynchronous task dispatch | Provisioned |
+| Azure Container Apps Jobs | Isolated, on-demand agent execution | Planned |
+| PostgreSQL Flexible Server | Workflow state and execution history | Provisioned |
+| Azure Key Vault | Secrets and runtime configuration | Provisioned |
+| Azure Container Registry | Private container image storage | Provisioned |
+| GitHub | Source, issues, branches, pull requests and engineering history | Connected |
+| GitHub Actions | Validation and controlled deployment | Planned |
+| Azure Monitor / Log Analytics | Logs and operational visibility | Provisioned |
 
-## Two coding modes
+## Agent and execution model
 
-The lab supports two complementary execution modes.
+The initial agent responsibilities are:
 
-### Interactive development
-
-Codex CLI authenticates through an existing ChatGPT subscription.
-
-Use cases:
-- Exploring ideas and prototypes.
-- Interactive code generation.
-- Debugging and refactoring.
-- Architecture experimentation.
-- Human-guided development.
-
-### Azure autonomous development
-
-Codex CLI uses an Azure OpenAI model deployment through a custom provider configuration.
-
-Use cases:
-- Asynchronous coding tasks.
-- Automated implementation workflows.
-- Scheduled engineering tasks.
-- Repository maintenance.
-- Agent-driven testing and documentation.
-
-Both modes use reusable skills and GitHub-based workflows.
-
-Azure model deployments are selected according to model availability, Responses API compatibility and cost.
-
-## Agent capabilities
-
-The initial skill library covers:
-
-| Skill | Responsibility |
+| Agent role | Responsibility |
 |---|---|
-| `market-research` | Market and competitor analysis |
-| `product-discovery` | Problem framing and opportunity assessment |
-| `prd-generator` | Product requirements and user stories |
-| `architecture-design` | System architecture and ADRs |
-| `frontend-engineering` | UI implementation |
-| `backend-engineering` | API and data implementation |
-| `test-engineering` | Test design and automation |
-| `security-review` | Security and dependency analysis |
-| `github-workflow` | Issues, branches and pull requests |
-| `documentation` | Technical documentation |
+| Orchestrator | Route tasks, track state, request approvals and coordinate outputs |
+| Researcher | Gather evidence, assess sources and produce research reports |
+| Product manager | Frame problems, define outcomes and produce PRDs |
+| Validator | Challenge assumptions, assess feasibility and identify risks |
+| Architect | Produce technical designs and architecture decision records |
+| Developer | Implement scoped changes in an isolated workspace |
+| QA / reviewer | Run tests, inspect diffs and assess quality and security |
+| Evaluator | Score outputs against explicit rubrics and retain evaluation evidence |
 
-Skills are version-controlled, reusable and independently maintainable.
+Agent roles are logical responsibilities. They do not require one permanently running service per agent. Prefer short-lived jobs and reusable skills.
+
+### Coding modes
+
+Two coding modes are part of the target design:
+
+1. **Interactive mode** — human-led development with ChatGPT / Codex tooling.
+2. **Autonomous mode** — queued work executed by isolated coding workers using configured model access.
+
+The execution mode, model, cost and permissions must be explicit for each workload. Do not assume a ChatGPT subscription can be used as an unattended server credential.
 
 ## Engineering lifecycle
 
-Every project follows a traceable development process:
+1. Submit an idea or task from Telegram or another approved interface.
+2. Research the problem and capture evidence.
+3. Produce a product brief or PRD.
+4. Validate assumptions and technical feasibility.
+5. Produce architecture and implementation tasks.
+6. Create a GitHub issue and feature branch.
+7. Execute coding and test work in an isolated worker.
+8. Open a pull request with implementation notes and test evidence.
+9. Run automated validation and security checks.
+10. Request human review and approval.
+11. Deploy through a controlled workflow.
+12. Capture release evidence and evaluate the result.
 
-1. Idea submission.
-2. Research and discovery.
-3. Product requirements.
-4. Architecture and technical planning.
-5. GitHub issue creation.
-6. Feature branch creation.
-7. Agent implementation.
-8. Automated testing and security checks.
-9. Pull request and human review.
-10. Approved deployment.
-11. Release documentation.
+### Governance rules
 
-### Engineering guardrails
+- Do not use direct commits to main for normal development.
+- Use feature branches and pull requests.
+- Require human approval for merge and deployment.
+- Do not let agents approve their own changes.
+- Use least-privilege GitHub App access and short-lived credentials where supported.
+- Use GitHub Actions OIDC for Azure authentication; do not store long-lived Azure client secrets in GitHub.
+- Use managed identities for Azure-to-Azure access.
+- Keep secrets out of Git, logs, prompts and generated artifacts.
+- Require explicit approval for destructive Azure operations, RBAC changes and network boundary changes.
+- Agent self-improvement must produce a reviewable pull request.
 
-- No direct commits to `main`.
-- Protected branches and mandatory pull requests.
-- Automated CI checks.
-- Isolated coding environments.
-- Restricted GitHub permissions.
-- Secrets managed through Azure Key Vault.
-- GitHub Actions authentication through OIDC.
-- Explicit human approval for production releases.
+## Azure foundation
 
-## Azure architecture
+The current foundation spans two Azure regions:
 
-Azure is the infrastructure and AI execution platform.
+- **Sweden Central** hosts the primary development resources and the VNet-integrated Container Apps environment.
+- **Switzerland North** hosts PostgreSQL Flexible Server because the selected Burstable SKU could not be allocated in Sweden Central.
+- The two VNets are peered. PostgreSQL public network access is disabled and private DNS links are configured for both VNets.
 
-| Service | Purpose |
-|---|---|
-| Container Apps | n8n and agent execution |
-| Container Apps Jobs | On-demand agent workloads |
-| AI Foundry | AI model management |
-| Azure OpenAI | Model inference for coding and research |
-| PostgreSQL Flexible Server | Persistent workflow state |
-| Storage Account | Task queues and project artifacts |
-| Key Vault | Secrets management |
-| Container Registry | Private container images |
-| Azure Monitor | Logs and monitoring |
-| Static Web Apps | Frontend deployment |
+Provisioned resources include Container Apps managed environments, Log Analytics, Container Registry, Key Vault, Storage, managed identities, VNets, peerings and PostgreSQL. Exact verified details and open checks are maintained in the infrastructure inventory.
 
-The architecture uses consumption-based compute wherever practical. Agent workers should scale to zero when idle.
+### Infrastructure as code
 
-## Cost strategy
+Bicep is the chosen Azure-native infrastructure language.
 
-The target infrastructure budget is the available **€130/month Azure credit**.
+The first Bicep baseline deliberately manages only the diagnostic setting for the VNet-integrated Container Apps environment. It references existing resources. It does not create, delete or reconfigure the other Azure resources.
 
-Target consumption: €95–110/month, with the remaining credit reserved for usage fluctuations.
+The deployment was successfully applied in December 2026. The baseline is being brought into this repository so that subsequent infrastructure changes can be reviewed and version-controlled.
 
-Cost management principles:
+## Security and cost
 
-- Pay-per-token AI inference.
-- No provisioned model capacity.
-- Consumption-based container execution.
-- On-demand coding workers.
-- Small Burstable PostgreSQL instance.
-- Free GitHub and frontend hosting tiers where possible.
-- Execution and token usage tracking.
+### Security
 
-Existing ChatGPT subscription costs are separate from Azure consumption.
+- Use managed identities for runtime access to Azure resources.
+- Use GitHub OIDC for CI/CD authentication to Azure.
+- Keep GitHub access scoped to the required repository.
+- Keep coding workers isolated and short-lived.
+- Keep human approval in front of consequential operations.
+- Rotate any credential that may have been exposed. A Key Vault secret existing is not proof that the corresponding service credential has been rotated.
+
+See docs/security.md.
+
+### Cost
+
+The planning target is **€95–110/month**, against an available Azure credit of approximately **€130/month**. This is a budget target, not a verified cost forecast.
+
+Cost principles:
+
+- Use consumption-based services where practical.
+- Run coding and test workers on demand.
+- Scale idle compute to zero where supported.
+- Avoid provisioned AI capacity until measured demand justifies it.
+- Track model tokens, job duration, storage, database and monitoring costs.
+- Review actual Azure Cost Management data before adding services.
 
 ## Repository structure
 
-```text
-personal-ai-builder-lab/
-├── agents/
-│   ├── research/
-│   ├── product/
-│   ├── engineering/
-│   └── quality/
-├── orchestrator/
-│   └── workflows/
-├── skills/
-│   ├── market-research/
-│   ├── product-discovery/
-│   ├── architecture-design/
-│   ├── engineering/
-│   └── security-review/
-├── workers/
-│   ├── codex/
-│   └── shared/
-├── infrastructure/
-│   ├── bicep/
-│   └── scripts/
-├── templates/
-│   └── project-template/
-├── docs/
-│   ├── architecture.md
-│   ├── security.md
-│   ├── deployment.md
-│   └── decisions/
-├── .github/
-│   └── workflows/
-├── docker-compose.yml
-├── .env.example
-└── README.md
-```
+    personal-ai-builder-lab/
+    ├── agents/                 # Agent roles and contracts
+    ├── orchestrator/           # Workflow orchestration definitions
+    ├── skills/                 # Reusable, version-controlled agent skills
+    ├── workers/                # Isolated execution worker images and runtime
+    ├── infrastructure/
+    │   ├── bicep/              # Azure infrastructure as code
+    │   ├── docs/               # Inventory and infrastructure notes
+    │   └── scripts/            # Safe operational helper scripts
+    ├── templates/              # Reusable project scaffolds
+    ├── docs/
+    │   └── decisions/          # Architecture decision records
+    └── .github/
+        └── workflows/          # CI and controlled deployment workflows
+
+Directories are introduced incrementally. A scaffold does not imply that the corresponding runtime component is deployed.
 
 ## Roadmap
 
-- [ ] Azure foundation and cost controls.
-- [ ] Container Apps environment.
-- [ ] n8n deployment and PostgreSQL integration.
-- [ ] Telegram command interface.
-- [ ] Azure AI Foundry model deployment.
-- [ ] Interactive and Azure-billed Codex configurations.
-- [ ] Isolated agent execution workers.
-- [ ] GitHub App integration.
-- [ ] GitHub Actions and OIDC.
-- [ ] Automated testing and security gates.
-- [ ] Preview and production deployments.
-- [ ] First end-to-end demonstration project.
+### Foundation
+- [x] Provision initial Azure resources.
+- [x] Configure managed identities and baseline RBAC.
+- [x] Configure diagnostic settings for both Container Apps environments.
+- [x] Apply the first Bicep baseline for the VNet-integrated environment's diagnostics.
+- [ ] Commit and validate the Bicep baseline in GitHub.
+- [ ] Verify PostgreSQL administrator credential rotation.
+- [ ] Review actual Azure consumption and cost allocation.
 
-## Success metrics
+### Engineering delivery
+- [ ] Add Bicep validation to GitHub Actions.
+- [ ] Configure GitHub OIDC and scoped Azure federation.
+- [ ] Add pull-request What-If workflow.
+- [ ] Add protected infrastructure deployment workflow.
+- [ ] Establish agent task and artifact contracts.
+- [ ] Implement isolated Container Apps Job execution.
 
-| Metric | Purpose |
+### Product workflow
+- [ ] Deploy n8n and connect workflow state.
+- [ ] Add Telegram interface.
+- [ ] Implement research and product discovery workflows.
+- [ ] Implement coding, QA and review workflows.
+- [ ] Add evaluation rubrics and evidence capture.
+- [ ] Deliver the first end-to-end demonstration project.
+
+## Success measures
+
+| Measure | What it indicates |
 |---|---|
 | Cost per completed feature | Engineering economics |
-| Time from idea to prototype | Delivery speed |
-| PR acceptance rate | Code quality |
-| Automated test pass rate | Reliability |
-| Human intervention rate | Agent autonomy |
+| Time from idea to working prototype | Delivery speed |
+| PR acceptance and rework rate | Implementation quality |
+| Test pass rate | Reliability |
+| Human intervention rate | Degree of autonomy |
 | Deployment success rate | Delivery reliability |
-| Research source coverage | Evidence quality |
-| Azure consumption per project | Infrastructure efficiency |
+| Evidence coverage | Research quality |
+| Azure cost per project | Infrastructure efficiency |
 
-## Why this project?
+## Project intent
 
-AI-assisted coding is becoming increasingly accessible. The more interesting challenge is designing systems that reliably connect discovery, product thinking, engineering execution and software delivery.
-
-Personal AI Builder Lab explores that challenge through practical experimentation with agentic AI, Azure infrastructure, reusable skills and human-agent collaboration.
-
-**The goal is not to maximize the number of agents. It is to maximize the amount of useful software that can be shipped responsibly.**
+The objective is not to maximize the number of agents. It is to maximize the amount of useful software that can be shipped responsibly, with traceable decisions, repeatable engineering practices and controlled autonomy.
 
 ---
 
-*An evolving exploration of agentic software development, cloud engineering and the future of AI-powered building.*
+*An evolving engineering lab for agentic software development, cloud infrastructure and human-agent collaboration.*

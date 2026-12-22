@@ -1,0 +1,29 @@
+# Environment and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.pfx
+*.key
+*.kubeconfig
+.azure/
+credentials.json
+secrets.json
+
+# Local tooling
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+node_modules/
+.DS_Store
+Thumbs.db
+
+# Generated Bicep output
+*.bicep.lock
+infrastructure/bicep/main.json
+
+# Local audit exports and diagnostic dumps
+azure-infrastructure-audit.json
+*-audit.json
+*-diagnostic*.json
