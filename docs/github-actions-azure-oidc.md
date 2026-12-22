@@ -35,7 +35,9 @@ Create two user-assigned managed identities in `rg-aibuilder-dev-swe`:
 
 Do not reuse `id-aibuilder-runtime-swe` or `id-aibuilder-pull-swe`. CI/CD identities must remain separate from application runtime identities.
 
-The deployment identity must not receive subscription-wide Contributor or Owner. Scope its role assignment to `rg-aibuilder-dev-swe`. The current template only manages a diagnostic setting on the VNet-integrated Container Apps environment. Expand the custom role only when a reviewed Bicep change requires additional resource actions.
+The deployment identity must not receive subscription-wide Contributor or Owner. Scope its role assignments to `rg-aibuilder-dev-swe`, except diagnostic-setting write access, which is scoped to the single target ACA environment. The current template only manages that diagnostic setting. Expand the custom role only when a reviewed Bicep change requires additional resource actions.
+
+The What-If workflow must use Azure CLI `--validation-level ProviderNoRbac`. This validation level allows the plan identity to use Reader plus the What-If action without target-resource write access. The deployment identity has separate explicit deployment operations and target-resource write permission.
 
 ## Federated credentials
 
@@ -50,7 +52,7 @@ The GitHub environment names and the federated credential subjects must match ex
 
 ## Azure bootstrap script
 
-Run `infrastructure/scripts/bootstrap-github-oidc.ps1` from an authenticated PowerShell session with Azure CLI installed. The default mode is preview only. Review the displayed subscription, resource scopes and permissions. Run with `-Apply` only after review. The script creates or verifies the two user-assigned identities, three custom roles, six scoped role assignments and two federated credentials. It does not configure GitHub environments or branch protection. The script refuses to overwrite custom roles or federated credentials whose existing definitions differ from the expected configuration.
+Run `infrastructure/scripts/bootstrap-github-oidc.ps1` from an authenticated PowerShell session with Azure CLI installed. The default mode is preview only. Review the displayed subscription, resource scopes and permissions. Run with `-Apply` only after review. The script creates or verifies the two user-assigned identities, two custom roles, five scoped role assignments and two federated credentials. The plan identity receives Reader plus the What-If action only. The deploy identity receives Reader, explicit deployment operations and diagnostic-setting write access scoped to the ACA environment. It does not configure GitHub environments or branch protection. The script refuses to overwrite custom roles or federated credentials whose existing definitions differ from the expected configuration.
 
 ## GitHub environment configuration
 
@@ -65,7 +67,7 @@ Add these environment variables:
 - `AZURE_SUBSCRIPTION_ID`: `f3f94f00-508f-4f61-ad9b-58755fcbd9cc`
 - `AZURE_RESOURCE_GROUP`: `rg-aibuilder-dev-swe`
 
-Do not require a reviewer for this environment. The plan identity is not read-only. Azure What-If requires the same target-resource write permissions as deployment. Its diagnostic-settings write permission is scoped to the single target ACA environment; it cannot write diagnostic settings elsewhere in the resource group. Restrict deployment branches to the repository's branches where supported.
+Do not require a reviewer for this environment. The plan identity is read-only on resources: Reader at resource-group scope plus the What-If action. The What-If command uses `--validation-level ProviderNoRbac`, which skips provider-level RBAC validation while previewing the template. The deployment identity alone has write permissions. Restrict deployment branches to the repository's branches where supported.
 
 ### `infrastructure-deploy`
 
