@@ -59,9 +59,19 @@ function Ensure-Role([string]$Name,[string]$Id,[string[]]$Actions,[string]$Scope
     $found = Tsv @('role','definition','list','--name',$Name,'--query','[0].id')
     if ($found) {
         $current = Invoke-AzCli @('role','definition','list','--name',$Name,'--output','json') | ConvertFrom-Json
-        $actual = @($current[0].permissions | ForEach-Object { $_.actions } | ForEach-Object { $_ } | Sort-Object)
-        $expected = @($Actions | Sort-Object)
-        if (($actual -join '|') -ne ($expected -join '|')) { throw "Role '$Name' exists with different actions. Review manually; no update attempted." }
+        $actualActions = @($current[0].permissions | ForEach-Object { $_.actions } | Where-Object { $_ } | ForEach-Object { $_ } | Sort-Object -Unique)
+        $expectedActions = @($Actions | Sort-Object -Unique)
+        $actualAssignableScopes = @($current[0].assignableScopes | Sort-Object -Unique)
+        $expectedAssignableScopes = @($Scope)
+        $actualNotActions = @($current[0].permissions | ForEach-Object { $_.notActions } | Where-Object { $_ } | ForEach-Object { $_ } | Sort-Object -Unique)
+        $actualDataActions = @($current[0].permissions | ForEach-Object { $_.dataActions } | Where-Object { $_ } | ForEach-Object { $_ } | Sort-Object -Unique)
+        $actualNotDataActions = @($current[0].permissions | ForEach-Object { $_.notDataActions } | Where-Object { $_ } | ForEach-Object { $_ } | Sort-Object -Unique)
+        if (($actualActions -join '|') -ne ($expectedActions -join '|')) { throw "Role '$Name' has different Actions. Review manually; no update attempted." }
+        if (($actualAssignableScopes -join '|') -ne ($expectedAssignableScopes -join '|')) { throw "Role '$Name' has different AssignableScopes. Review manually; no update attempted." }
+        if ($actualNotActions.Count -gt 0 -or $actualDataActions.Count -gt 0 -or $actualNotDataActions.Count -gt 0) {
+            throw "Role '$Name' contains NotActions or data permissions. Review manually; no update attempted."
+        }
+        if (-not $current[0].isCustom) { throw "Role '$Name' is not a custom role. Review manually; no update attempted." }
         return ($current[0].id -split '/')[-1]
     }
     $def = @{Name=$Name;Id=$Id;IsCustom=$true;Description='AI Builder Lab GitHub Actions least-privilege role';AssignableScopes=@($Scope);Actions=$Actions;NotActions=@();DataActions=@();NotDataActions=@()}

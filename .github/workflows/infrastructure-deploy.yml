@@ -5,7 +5,6 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency:
   group: infrastructure-deploy-dev
@@ -30,12 +29,32 @@ jobs:
     needs: guard
     runs-on: ubuntu-latest
     environment: infrastructure-plan
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Check out main
         uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+
+      - name: Verify Azure CLI supports ProviderNoRbac
+        shell: bash
+        run: |
+          set -euo pipefail
+          az_version="$(az version --query '"azure-cli"' --output tsv)"
+          python - "$az_version" <<'PY'
+          import sys
+          from packaging.version import Version
+          actual = Version(sys.argv[1])
+          minimum = Version("2.76.0")
+          if actual < minimum:
+              raise SystemExit(
+                  f"Azure CLI {actual} is too old; ProviderNoRbac requires {minimum} or newer."
+              )
+          print(f"Azure CLI {actual} supports ProviderNoRbac.")
+          PY
 
       - name: Sign in to Azure with read-only OIDC identity
         uses: azure/login@v2
@@ -63,6 +82,9 @@ jobs:
     needs: what-if
     runs-on: ubuntu-latest
     environment: infrastructure-deploy
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Check out main
         uses: actions/checkout@v4
