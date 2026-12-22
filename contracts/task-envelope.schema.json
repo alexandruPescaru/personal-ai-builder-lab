@@ -1,0 +1,156 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://personal-ai-builder-lab.local/contracts/task-envelope.schema.json",
+  "title": "AI Builder Lab task envelope",
+  "description": "Transport contract for a bounded agent task. Secrets and bearer tokens must never be included.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "task_id",
+    "created_at",
+    "requested_by",
+    "task_type",
+    "objective",
+    "execution_mode",
+    "timeout_seconds",
+    "permissions"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "task_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "correlation_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "requested_by": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "task_type": {
+      "type": "string",
+      "enum": [
+        "research",
+        "product",
+        "validation",
+        "architecture",
+        "coding",
+        "qa",
+        "evaluation"
+      ]
+    },
+    "objective": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 12000
+    },
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project_id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "repository": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+        },
+        "base_branch": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "issue_number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "input_artifacts": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        }
+      }
+    },
+    "execution_mode": {
+      "type": "string",
+      "enum": ["interactive", "autonomous"]
+    },
+    "worker_profile": {
+      "type": "string",
+      "enum": ["light", "standard", "coding"]
+    },
+    "timeout_seconds": {
+      "type": "integer",
+      "minimum": 30,
+      "maximum": 7200
+    },
+    "permissions": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 20,
+      "items": {
+        "type": "string",
+        "enum": [
+          "repo:read",
+          "repo:branch-write",
+          "repo:pull-request",
+          "artifact:read",
+          "artifact:write",
+          "web:research",
+          "model:inference"
+        ]
+      }
+    },
+    "constraints": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "string",
+        "maxLength": 2000
+      }
+    },
+    "approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "required_before_execution": {
+          "type": "boolean"
+        },
+        "required_before_merge": {
+          "type": "boolean"
+        },
+        "required_before_deployment": {
+          "type": "boolean"
+        }
+      }
+    },
+    "callback": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "channel": {
+          "type": "string",
+          "enum": ["telegram", "github", "none"]
+        },
+        "recipient_ref": {
+          "type": "string",
+          "maxLength": 256
+        }
+      }
+    }
+  }
+}
