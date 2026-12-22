@@ -17,8 +17,8 @@ The workflows do not create or modify Azure resources until the deployment workf
 | Workflow | Trigger | Azure permission |
 |---|---|---|
 | Infrastructure validation | Infrastructure pull request and push to main | None |
-| Infrastructure What-If | Infrastructure pull request from a branch in this repository | Read-only plan identity |
-| Deploy development infrastructure | Manual dispatch from main | Read-only plan identity, then deployment identity after environment approval |
+| Infrastructure What-If | Infrastructure pull request from a branch in this repository | What-If identity with write access limited to the target diagnostic setting |
+| Deploy development infrastructure | Manual dispatch from main | What-If identity, then deployment identity after environment approval |
 
 The What-If workflow uses `pull_request_target` so the workflow definition and its permissions come from the trusted base branch. It checks out the pull request's Bicep files, but does not execute scripts or application code from that branch. Fork pull requests do not receive Azure credentials and are skipped.
 
@@ -30,7 +30,7 @@ Create two user-assigned managed identities in `rg-aibuilder-dev-swe`:
 
 | Identity | Purpose | Permissions |
 |---|---|---|
-| `id-aibuilder-github-plan-swe` | Pull request and pre-deployment What-If | Read-only access to the resource group and target resources, plus deployment What-If/validation actions |
+| `id-aibuilder-github-plan-swe` | Pull request and pre-deployment What-If | Deployment operations at resource-group scope, read access to referenced ACA/Log Analytics resources, and diagnostic-settings write access scoped only to the target ACA environment |
 | `id-aibuilder-github-deploy-swe` | Apply an approved deployment | Custom role scoped to the development resource group; only deployment operations and the resource actions required by the current Bicep template |
 
 Do not reuse `id-aibuilder-runtime-swe` or `id-aibuilder-pull-swe`. CI/CD identities must remain separate from application runtime identities.
@@ -48,6 +48,10 @@ Configure the following federated identity credentials on the corresponding user
 
 The GitHub environment names and the federated credential subjects must match exactly. Do not use a client secret.
 
+## Azure bootstrap script
+
+Run `infrastructure/scripts/bootstrap-github-oidc.ps1` from an authenticated PowerShell session with Azure CLI installed. The default mode is preview only. Review the displayed subscription, resource scopes and permissions. Run with `-Apply` only after review. The script creates or verifies the two user-assigned identities, three custom roles, six scoped role assignments and two federated credentials. It does not configure GitHub environments or branch protection. The script refuses to overwrite custom roles or federated credentials whose existing definitions differ from the expected configuration.
+
 ## GitHub environment configuration
 
 Create two GitHub repository environments under **Settings → Environments**.
@@ -61,7 +65,7 @@ Add these environment variables:
 - `AZURE_SUBSCRIPTION_ID`: `f3f94f00-508f-4f61-ad9b-58755fcbd9cc`
 - `AZURE_RESOURCE_GROUP`: `rg-aibuilder-dev-swe`
 
-Do not require a reviewer for this environment. The plan identity is read-only. Restrict deployment branches to the repository's branches where supported.
+Do not require a reviewer for this environment. The plan identity is not read-only. Azure What-If requires the same target-resource write permissions as deployment. Its diagnostic-settings write permission is scoped to the single target ACA environment; it cannot write diagnostic settings elsewhere in the resource group. Restrict deployment branches to the repository's branches where supported.
 
 ### `infrastructure-deploy`
 
