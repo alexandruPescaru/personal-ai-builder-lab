@@ -21,12 +21,12 @@ $DeploymentRoleId = 'c3b38b15-7cc9-4c8f-9f4b-2e5a5e8d1101'
 $ReaderRoleId = 'c3b38b15-7cc9-4c8f-9f4b-2e5a5e8d1102'
 $DiagnosticsRoleId = 'c3b38b15-7cc9-4c8f-9f4b-2e5a5e8d1103'
 
-function Az([string[]]$Args) {
-    $out = & az @Args 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "az $($Args -join ' ') failed: $($out -join "`n")" }
+function Az([string[]]$CliArgs) {
+    $out = & az @CliArgs 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "az $($CliArgs -join ' ') failed: $($out -join "`n")" }
     return ($out -join "`n")
 }
-function Tsv([string[]]$Args) { return (Az ($Args + @('--output','tsv'))).Trim() }
+function Tsv([string[]]$CliArgs) { return (Az ($CliArgs + @('--output','tsv'))).Trim() }
 
 $account = Az @('account','show','--output','json') | ConvertFrom-Json
 if ($account.id -ne $SubscriptionId -or $account.tenantId -ne $TenantId) {
@@ -60,7 +60,7 @@ function Ensure-Role([string]$Name,[string]$Id,[string[]]$Actions,[string]$Scope
         $actual = @($current[0].permissions | ForEach-Object { $_.actions } | ForEach-Object { $_ } | Sort-Object)
         $expected = @($Actions | Sort-Object)
         if (($actual -join '|') -ne ($expected -join '|')) { throw "Role '$Name' exists with different actions. Review manually; no update attempted." }
-        return $current[0].id
+        return ($current[0].id -split '/')[-1]
     }
     $def = @{Name=$Name;Id=$Id;IsCustom=$true;Description='AI Builder Lab GitHub Actions least-privilege role';AssignableScopes=@($Scope);Actions=$Actions;NotActions=@();DataActions=@();NotDataActions=@()}
     $tmp = Join-Path $env:TEMP ("aibl-role-" + [guid]::NewGuid() + ".json")
@@ -71,7 +71,7 @@ function Ensure-Role([string]$Name,[string]$Id,[string[]]$Actions,[string]$Scope
     return $Id
 }
 function Ensure-Assignment([string]$Principal,[string]$RoleId,[string]$Scope) {
-    $existing = Tsv @('role','assignment','list','--assignee-object-id',$Principal,'--scope',$Scope,'--all','--query',"[?roleDefinitionId=='$RoleId'] | [0].id")
+    $existing = Tsv @('role','assignment','list','--assignee-object-id',$Principal,'--scope',$Scope,'--all','--query',"[?contains(roleDefinitionId, '$RoleId')] | [0].id")
     if (-not $existing) {
         Az @('role','assignment','create','--assignee-object-id',$Principal,'--assignee-principal-type','ServicePrincipal','--role',$RoleId,'--scope',$Scope) | Out-Null
     }
