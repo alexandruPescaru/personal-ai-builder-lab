@@ -70,7 +70,10 @@ A result identifies the task and worker, reports a terminal status, and can refe
 stateDiagram-v2
     [*] --> accepted
     accepted --> queued
+    accepted --> cancelled
+    queued --> accepted: policy invalidated
     queued --> running
+    queued --> cancelled
     running --> succeeded
     running --> failed
     running --> timed_out
@@ -96,14 +99,40 @@ Azure Storage Queues provide at-least-once delivery. Duplicate messages are expe
 6. On completion, the worker writes the result and terminal state transactionally, then emits a result notification.
 7. If a worker crashes, the lease expires and a retry policy can requeue the task.
 
-Use bounded retries with exponential backoff and jitter. After the configured retry limit, mark the task failed and retain sanitized failure evidence. Avoid infinite queue poison loops.
+Use bounded retries with exponential backoff and jitter. After the configured retry limit, retain the task's failed or timed-out state and sanitized failure evidence. Avoid infinite queue poison loops.
+
+The local [task persistence foundation](../orchestrator/database/README.md)
+uses a transactional outbox: task state, events and dispatch intent commit
+together. Dispatch generations remain internal; queue notifications still
+contain only the task ID and schema version. Any valid, delayed notification may
+trigger the next eligible claim. Database status, eligibility and fencing—not
+the notification generation—govern execution. The dispatcher and lease recovery
+process are not yet implemented. The dispatcher receives the authorized profile
+as internal routing metadata, never as part of the queue message. Future routing
+and acknowledgement must not discard a notification solely because a worker
+of the wrong profile could not claim it.
+
+Every task remains accepted without a dispatch entry until an operator assigns
+its worker profile and PostgreSQL evaluates a trusted source/type/permission
+policy. An envelope's optional profile and approval flag are requests, not
+authorization. If execution approval is required, it is a separate decision and both conditions
+must be satisfied before dispatch. PostgreSQL checks the authenticated worker
+principal's profile at claim time. The claim returns the authorized profile
+separately from the unchanged envelope. Worker leases bind to the authenticated
+login and durable principal UUID as well as a monotonic fencing counter.
+Policy changes invalidate affected queued work and require re-evaluation and
+fresh authorization; old outbox rows remain as history and only the current
+generation is dispatchable. Running tasks are not silently interrupted.
+An authorized operator may cancel accepted or queued tasks; stale notifications
+cannot revive them. PostgreSQL authenticates the intake principal and its
+source binding, but Telegram sender authentication remains the adapter's duty.
 
 ## Worker lifecycle
 
 1. Receive task ID and schema version.
-2. Read the authoritative task record from PostgreSQL.
-3. Validate the task against the JSON Schema.
-4. Claim the task lease.
+2. Claim the task lease and receive the authoritative envelope and assigned profile.
+3. Validate the envelope against the JSON Schema.
+4. Enforce the authorized profile and task permission policy.
 5. Resolve scoped credentials at runtime using managed identity or a task-specific GitHub App installation token.
 6. Fetch referenced artifacts and repository context.
 7. Execute the assigned skill in a task-specific workspace.
