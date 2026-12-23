@@ -1,0 +1,43 @@
+{
+  "name": "telegram-intake-v0.1",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.5,
+      "position": [
+        0,
+        0
+      ],
+      "id": "9a2874da-5687-4817-9ef1-db185a70eb1f",
+      "name": "Telegram Trigger",
+      "webhookId": "68e87686-48a0-461d-84c5-f7f44ddc8152",
+      "credentials": {
+        "telegramApi": {
+          "id": "laRN3vPnJRDEAx0A",
+          "name": "Telegram account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {},
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "888260b6-e3c0-42fd-b0e9-bdecf9f66a3f",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "ffc19a30094ccd2d8e72b119cd6f70a514c08663a3866d3636727735533201d2"
+  },
+  "nodeGroups": [],
+  "id": "lghZuplyKc2MH2hI",
+  "tags": []
+}
