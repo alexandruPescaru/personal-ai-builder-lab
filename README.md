@@ -26,52 +26,74 @@ The lab combines agent workflows, reusable skills, isolated coding workers, GitH
 - Allow agents to propose improvements to their own skills and workflows through pull requests. Do not allow silent self-modification.
 - Prefer managed services when they reduce operational burden without creating disproportionate cost or lock-in.
 
+## Current implementation status
+
+The project has moved beyond the initial Azure and repository scaffold. The local orchestration prototype and the PostgreSQL task-persistence foundation are now in place. The end-to-end task path is not yet connected.
+
+| Area | Current status | What this means |
+|---|---|---|
+| Azure foundation | Provisioned | Development resources exist across Sweden Central and Switzerland North. See the [infrastructure inventory](infrastructure/docs/current-inventory.md). |
+| Bicep and infrastructure CI | Implemented | Bicep baseline is version-controlled; GitHub Actions builds, lints and compiles parameters. |
+| Azure OIDC workflows | Implemented; setup pending | Plan/deploy workflows and bootstrap script exist. Azure identities, federation and GitHub environments still need configuration. |
+| GitHub governance | Documented; enforcement pending | Branching policy and ruleset definition exist. The ruleset must still be activated in GitHub settings. |
+| n8n and Telegram | Local prototype running | Local n8n, Telegram bot and basic command routing work. Task intake and status commands are not connected to persistence. |
+| PostgreSQL task persistence | Implemented and locally tested | Migration, task lifecycle, policy controls, leases, fencing, transactional outbox and tests are committed to the project development branch. No remote n8n integration yet. |
+| Azure queue dispatch | Provisioned; runtime pending | Queues exist, but the dispatcher and worker consumers are not implemented. |
+| Agent workers | Planned | No coding or QA worker runtime is deployed. |
+| Evaluation and self-improvement | Planned | Rubrics, evaluation workflows and controlled skill improvement remain future work. |
+
+The distinction between a committed implementation, a locally running prototype and a deployed Azure service is intentional. A repository scaffold or workflow definition does not mean that the corresponding service is operational.
+
 ## Target architecture
 
-    iPhone / Telegram
-           |
-           v
-      n8n orchestrator <------> Azure model services
-           |
-           v
-    Task and state coordination <------> GitHub
-       |              |
-       v              v
-    Storage Queues   PostgreSQL
-       |
-       v
-    On-demand Azure Container Apps Jobs
-       |
-       v
-    Specialist agents and Codex CLI
-       |
-       v
-    Feature branch -> Pull request -> GitHub Actions
-                                      |
-                                      v
-                               Human approval
-                                      |
-                                      v
-                                Deployment
+```text
+iPhone
+  |
+  v
+Telegram
+  |
+  v
+n8n orchestrator
+  |
+  +------> PostgreSQL task state and transactional outbox
+                    |
+                    v
+             Azure Storage Queue
+                    |
+                    v
+          On-demand Container Apps Jobs
+                    |
+                    v
+          Specialist agents and Codex
+                    |
+                    v
+          GitHub branch -> Pull request
+                    |
+                    v
+          GitHub Actions -> Human approval
+                    |
+                    v
+                Deployment
+```
 
-The diagram describes the target operating model. Not every component is deployed yet. See the current infrastructure inventory in infrastructure/docs/current-inventory.md for verified Azure state.
+This is the target operating model, not a description of a fully deployed system. The current local prototype covers Telegram ingress and basic command handling. PostgreSQL persistence is implemented and tested locally, but n8n is not yet connected to it. Queue dispatch and worker execution remain unimplemented.
 
 ### Main components
 
 | Component | Responsibility | Status |
 |---|---|---|
-| Telegram | Mobile commands, progress and notifications | Planned |
-| n8n | Workflow orchestration and routing | Planned |
-| Specialist agents | Research, product, architecture, engineering and quality tasks | Planned |
-| Azure model services | Model inference for agent workflows | Design / deployment pending |
-| Azure Storage Queues | Asynchronous task dispatch | Provisioned |
+| Telegram | Mobile commands, progress and notifications | Local bot prototype |
+| n8n | Workflow orchestration and routing | Running locally; task workflow incomplete |
+| PostgreSQL Flexible Server | Authoritative task state and execution history | Azure server provisioned; persistence schema locally tested |
+| Azure Storage Queues | Asynchronous task dispatch and result notification | Queues provisioned; dispatcher pending |
+| Blob Storage | Large task inputs, outputs and evidence | Container provisioned |
 | Azure Container Apps Jobs | Isolated, on-demand agent execution | Planned |
-| PostgreSQL Flexible Server | Workflow state and execution history | Provisioned |
-| Azure Key Vault | Secrets and runtime configuration | Provisioned |
-| Azure Container Registry | Private container image storage | Provisioned |
-| GitHub | Source, issues, branches, pull requests and engineering history | Connected |
-| GitHub Actions | Validation and controlled deployment | Planned |
-| Azure Monitor / Log Analytics | Logs and operational visibility | Provisioned |
+| Azure Key Vault | Secrets and runtime configuration | Provisioned; runtime integration pending |
+| Azure Container Registry | Container image storage | Provisioned |
+| GitHub | Source, skills, decisions, branches, pull requests and engineering history | Connected |
+| GitHub Actions | Bicep validation, What-If and controlled deployment workflows | Definitions committed; Azure OIDC setup pending |
+| Azure Monitor / Log Analytics | Logs and operational visibility | Provisioned; application observability pending |
+| Azure model services | Model inference for agent workflows | Design and provider integration pending |
 
 ## Agent and execution model
 
@@ -101,6 +123,8 @@ The execution mode, model, cost and permissions must be explicit for each worklo
 
 ## Engineering lifecycle
 
+The intended lifecycle is:
+
 1. Submit an idea or task from Telegram or another approved interface.
 2. Research the problem and capture evidence.
 3. Produce a product brief or PRD.
@@ -116,8 +140,10 @@ The execution mode, model, cost and permissions must be explicit for each worklo
 
 ### Governance rules
 
-- Do not use direct commits to main for normal development.
+- Do not use direct commits to `main` for normal development.
 - Use feature branches and pull requests.
+- Use `project-<project-slug>-dev` as the integration branch for a substantial project workstream.
+- Target the matching project development branch for project task PRs. Target `main` for repository-wide foundation work or deliberate project integration.
 - Require human approval for merge and deployment.
 - Do not let agents approve their own changes.
 - Use least-privilege GitHub App access and short-lived credentials where supported.
@@ -127,6 +153,8 @@ The execution mode, model, cost and permissions must be explicit for each worklo
 - Require explicit approval for destructive Azure operations, RBAC changes and network boundary changes.
 - Agent self-improvement must produce a reviewable pull request.
 
+The repository contains branch naming validation and an importable ruleset definition. GitHub currently requires a manual settings step to activate server-side branch protection; the presence of the JSON file does not enforce it.
+
 ## Azure foundation
 
 The current foundation spans two Azure regions:
@@ -135,15 +163,49 @@ The current foundation spans two Azure regions:
 - **Switzerland North** hosts PostgreSQL Flexible Server because the selected Burstable SKU could not be allocated in Sweden Central.
 - The two VNets are peered. PostgreSQL public network access is disabled and private DNS links are configured for both VNets.
 
-Provisioned resources include Container Apps managed environments, Log Analytics, Container Registry, Key Vault, Storage, managed identities, VNets, peerings and PostgreSQL. Exact verified details and open checks are maintained in the infrastructure inventory.
+Provisioned resources include Container Apps managed environments, Log Analytics, Container Registry, Key Vault, Storage, managed identities, VNets, peerings and PostgreSQL. Exact verified details and open checks are maintained in the [infrastructure inventory](infrastructure/docs/current-inventory.md).
 
-### Infrastructure as code
+### Infrastructure as code and CI/CD
 
 Bicep is the chosen Azure-native infrastructure language.
 
-The first Bicep baseline deliberately manages only the diagnostic setting for the VNet-integrated Container Apps environment. It references existing resources. It does not create, delete or reconfigure the other Azure resources.
+The first Bicep baseline manages only the diagnostic setting for the VNet-integrated Container Apps environment. It references existing resources and does not create, delete or reconfigure the other Azure resources.
 
-The deployment was successfully applied in December 2026. The baseline is being brought into this repository so that subsequent infrastructure changes can be reviewed and version-controlled.
+The repository now includes:
+- Bicep build, lint and parameter compilation in GitHub Actions.
+- A pull-request What-If workflow using the `ProviderNoRbac` validation level and a read-only plan identity.
+- A manually triggered deployment workflow restricted to `main`, with a separate deployment identity and GitHub environment approval.
+- A PowerShell bootstrap script that previews the Azure OIDC identity, role and federation configuration before applying it.
+
+These workflows are **not operational yet**. The plan and deployment identities, custom role assignments, federated credentials, GitHub environment variables and deployment approval rules still need to be configured and verified. Do not treat a workflow definition as proof of a successful Azure OIDC run.
+
+## Orchestration and task persistence
+
+The first orchestration increment uses n8n and Telegram. The local Docker Compose stack runs n8n with PostgreSQL, and a private Telegram bot can receive commands and return basic responses. The current workflow supports command routing and sender/chat checks. The `/new`, `/status` and `/cancel` responses are still placeholders: they do not create, retrieve or cancel persisted tasks.
+
+The PostgreSQL task-persistence foundation is committed to `project-orchestrator-dev` and has passed its local test suite. It provides:
+- Authoritative task envelopes and state transitions in PostgreSQL.
+- Telegram update deduplication and a transactional outbox.
+- Database-owned intake policies and separate operator decisions for worker profile and approval.
+- Authenticated runtime principals, restore quarantine, leases and monotonically increasing fencing tokens.
+- Cancellation, retry and outbox delivery controls.
+- Per-task result access and conservative rollback checks.
+
+The queue contract is deliberately small: messages contain only `task_id` and `schema_version`. PostgreSQL remains authoritative; queue delivery is at least once and duplicates are expected.
+
+**Not implemented yet:** n8n-to-PostgreSQL integration, the Azure Storage Queue dispatcher, queue consumers, lease recovery runtime and Container Apps Job workers. The database migration does not itself configure n8n or connect to Azure. The actual Telegram sender authentication and the remote database credential/connectivity checks also remain deployment gates.
+
+See:
+- [n8n deployment and operations](orchestrator/deployment/README.md)
+- [Telegram interface](orchestrator/telegram/README.md)
+- [Task persistence foundation](orchestrator/database/README.md)
+- [Orchestration and worker contracts](docs/orchestration-and-worker-contracts.md)
+
+## Product management skills
+
+A reuse and evaluation plan exists for [Product-Manager-Skills](https://github.com/deanpeters/Product-Manager-Skills). It maps the upstream catalog to the Determine, Discover, Define, Develop, Deliver and Drive lifecycle groups and proposes a provenance registry, selective skill loading and evaluation criteria.
+
+No upstream skill files have been copied into this repository. The upstream project states a CC BY-NC-SA 4.0 license; attribution, share-alike and commercial reuse constraints must be reviewed before importing or adapting files. See [Product management skills integration](docs/product-management-skills-integration.md).
 
 ## Security and cost
 
@@ -155,8 +217,10 @@ The deployment was successfully applied in December 2026. The baseline is being 
 - Keep coding workers isolated and short-lived.
 - Keep human approval in front of consequential operations.
 - Rotate any credential that may have been exposed. A Key Vault secret existing is not proof that the corresponding service credential has been rotated.
+- Verify PostgreSQL database-side credential rotation before connecting remote runtimes. The previously exposed administrator credential remains a deployment gate until the actual database password change is confirmed.
+- Keep Telegram tokens and n8n credential exports out of Git.
 
-See docs/security.md.
+See [security model](docs/security.md).
 
 ### Cost
 
@@ -173,49 +237,81 @@ Cost principles:
 
 ## Repository structure
 
-    personal-ai-builder-lab/
-    ├── agents/                 # Agent roles and contracts
-    ├── orchestrator/           # Workflow orchestration definitions
-    ├── skills/                 # Reusable, version-controlled agent skills
-    ├── workers/                # Isolated execution worker images and runtime
-    ├── infrastructure/
-    │   ├── bicep/              # Azure infrastructure as code
-    │   ├── docs/               # Inventory and infrastructure notes
-    │   └── scripts/            # Safe operational helper scripts
-    ├── templates/              # Reusable project scaffolds
-    ├── docs/
-    │   └── decisions/          # Architecture decision records
-    └── .github/
-        └── workflows/          # CI and controlled deployment workflows
+```text
+personal-ai-builder-lab/
+├── agents/                 # Agent roles and contracts
+├── contracts/              # Versioned task and result JSON Schemas
+├── orchestrator/
+│   ├── database/            # PostgreSQL task persistence and tests
+│   ├── deployment/          # n8n local stack and deployment guidance
+│   ├── telegram/            # Telegram setup and command contract
+│   └── workflows/           # Exported n8n workflow definitions
+├── skills/                 # Reusable, version-controlled agent skills
+├── workers/                # Isolated execution worker images and runtime
+├── infrastructure/
+│   ├── bicep/              # Azure infrastructure as code
+│   ├── docs/               # Inventory and infrastructure notes
+│   └── scripts/            # Safe operational helper scripts
+├── templates/              # Reusable project scaffolds
+├── docs/                   # Architecture, security, deployment and ADRs
+└── .github/
+    ├── rulesets/            # Importable repository ruleset definitions
+    └── workflows/           # CI and controlled deployment workflows
+```
 
 Directories are introduced incrementally. A scaffold does not imply that the corresponding runtime component is deployed.
 
 ## Roadmap
 
-### Foundation
-- [x] Provision initial Azure resources.
-- [x] Configure managed identities and baseline RBAC.
-- [x] Configure diagnostic settings for both Container Apps environments.
-- [x] Apply the first Bicep baseline for the VNet-integrated environment's diagnostics.
-- [ ] Commit and validate the Bicep baseline in GitHub.
-- [ ] Verify PostgreSQL administrator credential rotation.
-- [ ] Review actual Azure consumption and cost allocation.
+The roadmap tracks verified project progress. Completed items mean the implementation or documentation exists in the repository or the stated local/Azure validation has passed. They do not imply that every integration is deployed.
 
-### Engineering delivery
-- [ ] Add Bicep validation to GitHub Actions.
-- [ ] Configure GitHub OIDC and scoped Azure federation.
-- [ ] Add pull-request What-If workflow.
-- [ ] Add protected infrastructure deployment workflow.
-- [ ] Establish agent task and artifact contracts.
-- [ ] Implement isolated Container Apps Job execution.
+### 1. Azure and engineering foundation
 
-### Product workflow
-- [ ] Deploy n8n and connect workflow state.
-- [ ] Add Telegram interface.
-- [ ] Implement research and product discovery workflows.
-- [ ] Implement coding, QA and review workflows.
-- [ ] Add evaluation rubrics and evidence capture.
-- [ ] Deliver the first end-to-end demonstration project.
+- [x] Provision the initial Azure development foundation across Sweden Central and Switzerland North.
+- [x] Configure managed identities and baseline RBAC for the provisioned services.
+- [x] Configure Container Apps diagnostic settings and Log Analytics destinations.
+- [x] Version the Bicep diagnostic-settings baseline in GitHub.
+- [x] Add GitHub Actions Bicep build, lint and parameter validation.
+- [x] Add Azure OIDC bootstrap script, plan/deploy workflow definitions and least-privilege role separation.
+- [x] Document branch conventions, agent contribution rules and the importable `main` ruleset.
+- [ ] Configure Azure plan/deploy identities, federated credentials and GitHub environments.
+- [ ] Run and verify Azure What-If through GitHub Actions.
+- [ ] Activate and verify the GitHub `main` ruleset and required checks.
+- [ ] Confirm PostgreSQL administrator credential rotation and review actual Azure costs.
+
+### 2. Orchestration and durable task lifecycle
+
+- [x] Establish the local n8n + PostgreSQL Docker Compose development stack.
+- [x] Configure a private Telegram bot and local webhook-based command prototype.
+- [x] Add Telegram command routing and sender/chat authorization checks in the local workflow.
+- [x] Define versioned task and result JSON Schema contracts.
+- [x] Implement PostgreSQL task persistence, intake policies, approval/profile gates, leases, fencing, cancellation, retry and transactional outbox.
+- [x] Add local PostgreSQL migration, concurrency, security and rollback tests.
+- [ ] Export and commit the latest local n8n workflow changes to GitHub.
+- [ ] Verify PostgreSQL credential rotation, create the dedicated remote application database/role and confirm private connectivity.
+- [ ] Connect n8n to PostgreSQL using a dedicated least-privilege identity.
+- [ ] Implement the outbox dispatcher and Azure Storage Queue delivery.
+- [ ] Implement queue consumers, lease recovery and result notifications.
+- [ ] Connect `/new`, `/status` and `/cancel` to durable task operations.
+
+### 3. Agent execution and product workflows
+
+- [ ] Build the first non-coding validation worker with no GitHub write permissions.
+- [ ] Run bounded worker jobs in Azure Container Apps Jobs.
+- [ ] Add artifact storage and result retrieval through Blob Storage.
+- [ ] Add research, product discovery, validation and architecture workflows.
+- [ ] Add isolated coding, QA and pull-request workflows with scoped GitHub App permissions.
+- [ ] Integrate selected product-management skills with provenance and license tracking.
+- [ ] Add evaluation rubrics, evidence capture and cost/quality metrics.
+- [ ] Deliver the first end-to-end demonstration project from a Telegram request to a reviewed pull request.
+
+### 4. Controlled autonomy and continuous improvement
+
+- [ ] Add explicit approval flows for sensitive permissions, merges and deployments.
+- [ ] Add repeatable evaluation datasets and regression benchmarks.
+- [ ] Let agents propose skill and workflow improvements through reviewed pull requests.
+- [ ] Add observability for task throughput, reliability, model cost and human intervention.
+- [ ] Progress from guided execution to bounded autonomous execution without removing human control over consequential actions.
 
 ## Success measures
 
