@@ -71,7 +71,7 @@ function Ensure-Role([string]$Name,[string]$Id,[string[]]$Actions,[string]$Scope
         if ($actualNotActions.Count -gt 0 -or $actualDataActions.Count -gt 0 -or $actualNotDataActions.Count -gt 0) {
             throw "Role '$Name' contains NotActions or data permissions. Review manually; no update attempted."
         }
-        if (-not $current[0].isCustom) { throw "Role '$Name' is not a custom role. Review manually; no update attempted." }
+        if ($current[0].roleType -ne 'CustomRole') { throw "Role '$Name' is not a custom role. Review manually; no update attempted." }
         return ($current[0].id -split '/')[-1]
     }
     $def = @{Name=$Name;Id=$Id;IsCustom=$true;Description='AI Builder Lab GitHub Actions least-privilege role';AssignableScopes=@($Scope);Actions=$Actions;NotActions=@();DataActions=@();NotDataActions=@()}
