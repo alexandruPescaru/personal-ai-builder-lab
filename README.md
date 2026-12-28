@@ -40,6 +40,7 @@ The project has moved beyond the initial Azure and repository scaffold. The loca
 | PostgreSQL task persistence | Implemented, security-reviewed and controlled intake-tested | Migration, task lifecycle, policy controls, leases, fencing, transactional outbox and tests are committed. A single restricted-principal intake test created an `accepted` task with approval required and no outbox entry. Runtime quarantine was then verified; the gate is currently closed and runtime principals are disabled. |
 | Azure queue dispatch | Provisioned; runtime pending | Queues exist, but the dispatcher and worker consumers are not implemented. |
 | Agent workers | Planned | No coding or QA worker runtime is deployed. |
+| Local PowerShell operator agent | Implemented; local installation pending | A Windows-local MCP stdio server provides fixed Git, Docker, Azure read-only, file-inspection and smoke-test tools. State-changing Git operations and tests require local Windows approval. It is not connected to PostgreSQL task persistence. |
 | Evaluation and self-improvement | Planned | Rubrics, evaluation workflows and controlled skill improvement remain future work. |
 
 The distinction between a committed implementation, a locally running prototype and a deployed Azure service is intentional. A repository scaffold or workflow definition does not mean that the corresponding service is operational.
@@ -56,6 +57,11 @@ The distinction between a committed implementation, a locally running prototype 
 - No queue dispatch, worker execution or Azure runtime change has occurred.
 
 The next acceptance target is **one controlled execution of the `/new` PostgreSQL node through local n8n**. This is not yet a Telegram webhook or production end-to-end acceptance test.
+
+
+### Local Windows execution bridge
+
+A separate local operator tool is available in [workers/local-powershell](workers/local-powershell/README.md). It uses MCP stdio from the ChatGPT desktop app or a local Codex host. It does not expose a network listener. ChatGPT web cannot access local stdio directly; web access requires a supported remote MCP connection or Secure MCP Tunnel. Local installation and Windows smoke tests remain pending. The PostgreSQL runtime gate remains closed; the local bridge does not connect to the database or dispatch tasks.
 
 ## Target architecture
 
