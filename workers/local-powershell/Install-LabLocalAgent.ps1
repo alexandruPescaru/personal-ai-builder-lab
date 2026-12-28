@@ -75,9 +75,20 @@ if($ConfigureChatGPTDesktop){
  }
 }
 if($RunTests){
- $test=Join-Path $repo 'workers/local-powershell/tests/Invoke-LocalAgent.Tests.ps1'
+ $syntax=Join-Path $repo 'workers/local-powershell/tests/Test-PowerShellSyntax.ps1'
+ $smoke=Join-Path $repo 'workers/local-powershell/tests/Invoke-LocalAgent.Tests.ps1'
+ Write-Host 'Checking Node MCP server syntax...'
+ & $node.Source --check $server
+ if($LASTEXITCODE-ne 0){throw 'Node MCP server syntax check failed.'}
+ Write-Host 'Running Node MCP protocol tests...'
+ Push-Location (Join-Path $repo 'workers/local-powershell/mcp')
+ try { & $node.Source --test server.test.mjs; if($LASTEXITCODE-ne 0){throw 'Node MCP protocol tests failed.'} }
+ finally { Pop-Location }
+ Write-Host 'Validating PowerShell syntax...'
+ & $pwsh.Source -NoLogo -NoProfile -ExecutionPolicy Bypass -File $syntax -RepositoryPath $repo
+ if($LASTEXITCODE-ne 0){throw 'PowerShell parser validation failed.'}
  Write-Host 'Running local-agent smoke tests...'
- & $pwsh.Source -NoLogo -NoProfile -ExecutionPolicy Bypass -File $test -RepositoryPath $repo
+ & $pwsh.Source -NoLogo -NoProfile -ExecutionPolicy Bypass -File $smoke -RepositoryPath $repo
  if($LASTEXITCODE-ne 0){throw "Local-agent smoke tests failed with exit code $LASTEXITCODE."}
 }
 Write-Host ''
