@@ -105,8 +105,9 @@ authenticated `session_user` principal and exact source before deduplication.
 An intake principal cannot substitute another source or bypass the mapping with
 `SET ROLE`. An untrusted Telegram sender must not have database credentials:
 the adapter must authenticate webhook delivery and authorize the sender/chat
-before invoking intake. The current workflow does not yet invoke the database;
-this integration and its authentication remain unverified.
+before invoking intake. The version-controlled workflow now includes the
+`lab.intake()` call; local import, credential binding, full-schema validation,
+and live invocation remain unverified.
 
 Policy changes must use `set_intake_policy`, not direct table writes. The
 function records each version and locks against concurrent claims. It moves
