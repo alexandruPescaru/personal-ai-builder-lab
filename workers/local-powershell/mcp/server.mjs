@@ -78,7 +78,7 @@ function validateArgs(entry, args) {
 function runPowerShell(entry, args, requestId) {
   const action = entry[2];
   const argv = [
-    "-NoLogo", "-NoProfile", "-NonInteractive", "-File", actionScript,
+    "-NoLogo", "-NoProfile", "-NonInteractive", "-STA", "-File", actionScript,
     "-Action", action,
     "-RepositoryPath", repoRoot,
     "-RequestId", requestId
