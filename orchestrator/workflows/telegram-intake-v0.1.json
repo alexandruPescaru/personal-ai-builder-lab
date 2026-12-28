@@ -258,14 +258,14 @@
         "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"chat_id\": \"{{ $('Telegram Trigger').item.json.message.chat.id }}\",\n  \"text\": \"Task intake is not connected yet.\\n\\nYour objective has not been submitted or saved.\\n\\nTask creation will be enabled in the next version.\"\n}",
+        "jsonBody": "={{ { chat_id: $('Telegram Trigger').item.json.message.chat.id, text: $json.created ? ('Task accepted.\\n\\nTask ID: ' + $json.task_id + '\\nStatus: accepted.\\n\\nThe task is stored in PostgreSQL. It has not been dispatched. It is waiting for operator profile assignment and policy approval.') : ('This Telegram update was already processed.\\n\\nExisting task ID: ' + $json.task_id + '\\nNo duplicate task was created.') } }}",
         "options": {}
       },
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        832,
-        -144
+        1312,
+        -240
       ],
       "id": "4a373033-e774-48b2-868c-542269ac636c",
       "name": "Send Telegram response /new"
@@ -341,6 +341,90 @@
       ],
       "id": "43341a90-34f5-4fee-b0e6-cf07b0e4aa3c",
       "name": "Send Telegram response /access_denied"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const update = $input.item.json;\nconst message = update.message;\nconst text = typeof message?.text === 'string' ? message.text : '';\nconst match = text.match(/^\\/new(?:@[A-Za-z0-9_]+)?(?:\\\\s+([\\\\s\\\\S]*))?$/i);\nconst objective = (match?.[1] ?? '').trim();\nconst updateId = update.update_id;\n\nconst valid =\n  Number.isSafeInteger(updateId) &&\n  updateId >= 0 &&\n  objective.length >= 1 &&\n  objective.length <= 12000;\n\nreturn {\n  json: {\n    valid,\n    update_id: updateId,\n    objective,\n  },\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        656,
+        -144
+      ],
+      "id": "b7e5a1a0-4b9e-4e8f-a001-000000000001",
+      "name": "Validate /new command"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "b7e5a1a0-4b9e-4e8f-a001-000000000002",
+              "leftValue": "={{ String($json.valid) }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        864,
+        -144
+      ],
+      "id": "b7e5a1a0-4b9e-4e8f-a001-000000000002",
+      "name": "Valid /new objective?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH input AS (\n    SELECT $1::jsonb AS payload\n),\nenvelope AS (\n    SELECT\n        (payload->>'update_id')::bigint AS update_id,\n        jsonb_build_object(\n            'schema_version', '1.0',\n            'task_id', gen_random_uuid()::text,\n            'correlation_id', gen_random_uuid()::text,\n            'created_at', to_char(\n                clock_timestamp() AT TIME ZONE 'UTC',\n                'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'\n            ),\n            'requested_by', 'telegram:authorized-operator',\n            'task_type', 'research',\n            'objective', payload->>'objective',\n            'execution_mode', 'interactive',\n            'timeout_seconds', 900,\n            'permissions', jsonb_build_array('web:research', 'model:inference')\n        ) AS envelope\n    FROM input\n)\nSELECT intake.task_id::text AS task_id, intake.created\nFROM envelope e\nCROSS JOIN LATERAL lab.intake(\n    'telegram-primary',\n    e.update_id,\n    e.envelope,\n    3\n) AS intake;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ update_id: $json.update_id, objective: $json.objective }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1088,
+        -240
+      ],
+      "id": "b7e5a1a0-4b9e-4e8f-a001-000000000003",
+      "name": "Create task in PostgreSQL"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { chat_id: $('Telegram Trigger').item.json.message.chat.id, text: 'Usage: /new <objective>\\n\\nProvide a non-empty task objective.' } }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1088,
+        -48
+      ],
+      "id": "b7e5a1a0-4b9e-4e8f-a001-000000000004",
+      "name": "Send Telegram response /new invalid"
     }
   ],
   "pinData": {},
@@ -392,7 +476,7 @@
         ],
         [
           {
-            "node": "Send Telegram response /new",
+            "node": "Validate /new command",
             "type": "main",
             "index": 0
           }
@@ -423,6 +507,46 @@
     "Send Telegram response /start": {
       "main": [
         []
+      ]
+    },
+    "Validate /new command": {
+      "main": [
+        [
+          {
+            "node": "Valid /new objective?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid /new objective?": {
+      "main": [
+        [
+          {
+            "node": "Create task in PostgreSQL",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Telegram response /new invalid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create task in PostgreSQL": {
+      "main": [
+        [
+          {
+            "node": "Send Telegram response /new",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     }
   },
