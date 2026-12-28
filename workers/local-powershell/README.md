@@ -77,7 +77,7 @@ ChatGPT web does not read local Codex configuration and cannot connect directly 
 | lab_azure_resource_group | Automatic | Basic metadata for a named resource group |
 | lab_file_list | Automatic | Safe repository-relative directory listing |
 | lab_file_read | Automatic | UTF-8 file read, maximum 64 KiB |
-| lab_run_local_agent_tests | Local approval | Runs checked-in smoke tests |
+| lab_run_local_agent_tests | Local approval | Runs the Node, PowerShell syntax and local smoke-test suite |
 
 Azure actions are read-only. Docker inspect does not return environment variables or mounts. File inspection denies .git, .local-backups, .env, secret/credential directories, key files, symlinks, paths outside the repository and binary/oversized files.
 
