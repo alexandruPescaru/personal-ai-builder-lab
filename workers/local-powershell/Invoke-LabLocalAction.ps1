@@ -57,9 +57,7 @@ function Invoke-Process {
         $stdout = $stdoutTask.GetAwaiter().GetResult()
         $stderr = $stderrTask.GetAwaiter().GetResult()
         $clock.Stop()
-        if ($stdout) { Write-Output $stdout.TrimEnd() }
-        if ($stderr) { Write-Error -Message $stderr.TrimEnd() -ErrorAction Continue }
-        return [pscustomobject]@{ ExitCode = $process.ExitCode; DurationMs = $clock.ElapsedMilliseconds }
+        return [pscustomobject]@{ ExitCode = $process.ExitCode; DurationMs = $clock.ElapsedMilliseconds; Stdout = $stdout; Stderr = $stderr }
     }
     finally { if ($process) { $process.Dispose() } }
 }
@@ -106,6 +104,8 @@ $timeout = if ($Action -in @('git-fetch','git-pull-ff')) { 120 } else { 30 }
 $started = [DateTime]::UtcNow
 try {
     $result = Invoke-Process -FilePath $executable -Arguments $arguments -WorkingDirectory $repo -TimeoutSeconds $timeout
+    if ($result.Stdout) { Write-Output $result.Stdout.TrimEnd() }
+    if ($result.Stderr) { [Console]::Error.WriteLine($result.Stderr.TrimEnd()) }
     $outcome = if ($result.ExitCode -eq 0) { 'succeeded' } else { 'failed' }
     Write-AuditEvent -ActionName $Action -Outcome $outcome -ExitCode $result.ExitCode -DurationMs $result.DurationMs
     if ($result.ExitCode -ne 0) { throw "Action '$Action' failed with exit code $($result.ExitCode)." }
