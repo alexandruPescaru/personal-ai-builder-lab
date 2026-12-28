@@ -77,7 +77,7 @@ if($ConfigureChatGPTDesktop){
 if($RunTests){
  $test=Join-Path $repo 'workers/local-powershell/tests/Invoke-LocalAgent.Tests.ps1'
  Write-Host 'Running local-agent smoke tests...'
- & $pwsh.Source -NoLogo -NoProfile -File $test -RepositoryPath $repo
+ & $pwsh.Source -NoLogo -NoProfile -ExecutionPolicy Bypass -File $test -RepositoryPath $repo
  if($LASTEXITCODE-ne 0){throw "Local-agent smoke tests failed with exit code $LASTEXITCODE."}
 }
 Write-Host ''
