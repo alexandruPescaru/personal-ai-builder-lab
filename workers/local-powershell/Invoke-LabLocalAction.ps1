@@ -71,7 +71,7 @@ function Get-SafeRepoPath([string]$PathValue) {
  $prefix=$repo.TrimEnd([IO.Path]::DirectorySeparatorChar)+[IO.Path]::DirectorySeparatorChar
  if(-not $candidate.Equals($repo,[StringComparison]::OrdinalIgnoreCase)-and -not $candidate.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)){throw 'Path escapes repository root.'}
  $relative=[IO.Path]::GetRelativePath($repo,$candidate).Replace('\','/')
- if($relative -match '(^|/)\.git(/|$)|(^|/)\.local-backups(/|$)|(^|/)\.env($|\.)|(^|/)(secrets?|credentials?)(/|$)|\.(pem|pfx|p12|key|kdbx|tfstate)$'){throw 'Path excluded from inspection.'}
+ if($relative -match '(^|/)\.git(/|$)|(^|/)\.local-backups(/|$)|(^|/)\.(azure|aws|kube|ssh)(/|$)|(^|/)\.(env($|\.)|npmrc$|pypirc$|netrc$|git-credentials$)|(^|/)(secrets?|credentials?)(/|$)|\.(pem|pfx|p12|key|kdbx|tfstate)$'){throw 'Path excluded from inspection.'}
  $cursor=$repo
  foreach($part in ($relative -split '/')){
   if($part -eq '.'){continue};$cursor=Join-Path $cursor $part
