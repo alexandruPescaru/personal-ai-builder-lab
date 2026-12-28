@@ -49,6 +49,24 @@ $helper=Join-Path $repo 'workers/local-powershell/Invoke-LabLocalAction.ps1'
 if(-not(Test-Path -LiteralPath $server -PathType Leaf)){throw 'MCP server file is missing after synchronization.'}
 if(-not(Test-Path -LiteralPath $helper -PathType Leaf)){throw 'PowerShell action runner is missing after synchronization.'}
 
+if($RunTests){
+ $syntax=Join-Path $repo 'workers/local-powershell/tests/Test-PowerShellSyntax.ps1'
+ $smoke=Join-Path $repo 'workers/local-powershell/tests/Invoke-LocalAgent.Tests.ps1'
+ Write-Host 'Checking Node MCP server syntax...'
+ & $node.Source --check $server
+ if($LASTEXITCODE-ne 0){throw 'Node MCP server syntax check failed.'}
+ Write-Host 'Running Node MCP protocol tests...'
+ Push-Location (Join-Path $repo 'workers/local-powershell/mcp')
+ try { & $node.Source --test server.test.mjs; if($LASTEXITCODE-ne 0){throw 'Node MCP protocol tests failed.'} }
+ finally { Pop-Location }
+ Write-Host 'Validating PowerShell syntax...'
+ & $pwsh.Source -NoLogo -NoProfile -ExecutionPolicy Bypass -File $syntax -RepositoryPath $repo
+ if($LASTEXITCODE-ne 0){throw 'PowerShell parser validation failed.'}
+ Write-Host 'Running local-agent smoke tests...'
+ & $pwsh.Source -NoLogo -NoProfile -ExecutionPolicy Bypass -File $smoke -RepositoryPath $repo
+ if($LASTEXITCODE-ne 0){throw "Local-agent smoke tests failed with exit code $LASTEXITCODE."}
+}
+
 if($ConfigureChatGPTDesktop){
  $configDir=Join-Path $HOME '.codex';$configPath=Join-Path $configDir 'config.toml'
  New-Item -ItemType Directory -Path $configDir -Force|Out-Null
