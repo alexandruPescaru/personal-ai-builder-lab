@@ -34,7 +34,7 @@ const schemas = {
 };
 
 function toolDefinition(entry) {
-  const [name, description, , params, readOnly, approval] = entry;
+  const [name, description, , params, readOnly] = entry;
   const properties = {};
   const required = [];
   for (const [key, type] of Object.entries(params)) {
@@ -51,7 +51,6 @@ function toolDefinition(entry) {
       idempotentHint: readOnly,
       openWorldHint: false
     },
-    _requiresLocalApproval: approval
   };
 }
 
