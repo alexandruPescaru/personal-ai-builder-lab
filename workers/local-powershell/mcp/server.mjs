@@ -47,7 +47,7 @@ function toolDefinition(entry) {
     inputSchema: { type: "object", properties, required, additionalProperties: false },
     annotations: {
       readOnlyHint: readOnly,
-      destructiveHint: false,
+      destructiveHint: name === "lab_git_pull_ff" || name === "lab_run_local_agent_tests",
       idempotentHint: readOnly,
       openWorldHint: false
     },
