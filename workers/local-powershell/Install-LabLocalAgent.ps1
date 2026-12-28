@@ -58,6 +58,7 @@ if($ConfigureChatGPTDesktop){
  } else {
   if(Test-Path -LiteralPath $configPath){$backup=$configPath+'.bak-'+(Get-Date -Format 'yyyyMMdd-HHmmss');Copy-Item -LiteralPath $configPath -Destination $backup;Write-Host "Existing Codex configuration backed up to $backup"}
   $nodeLiteral=ConvertTo-Json -InputObject $node.Source -Compress
+  $pwshLiteral=ConvertTo-Json -InputObject $pwsh.Source -Compress
   $serverLiteral=ConvertTo-Json -InputObject $server -Compress
   $repoLiteral=ConvertTo-Json -InputObject $repo -Compress
   $nl=[Environment]::NewLine
@@ -65,6 +66,7 @@ if($ConfigureChatGPTDesktop){
    "command = $nodeLiteral"+$nl+
    "args = [$serverLiteral]"+$nl+
    "cwd = $repoLiteral"+$nl+
+   "env = { LAB_POWERSHELL = $pwshLiteral }"+$nl+
    'startup_timeout_sec = 10'+$nl+
    'tool_timeout_sec = 210'+$nl+
    'enabled = true'+$nl
