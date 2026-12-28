@@ -24,7 +24,7 @@ const tools = [
   ["lab_azure_resource_group", "Read basic metadata for one named Azure resource group. No Azure changes are made.", "azure-resource-group", { resourceGroup: "string" }, true, false],
   ["lab_file_list", "List files in a repository-relative directory. Secret paths and .local-backups are excluded.", "file-list", { relativePath: "string?" }, true, false],
   ["lab_file_read", "Read one UTF-8 repository file up to 64 KiB. Paths outside the repository and secret-like files are denied.", "file-read", { relativePath: "string" }, true, false],
-  ["lab_run_local_agent_tests", "Run the checked-in local-agent smoke tests. A Windows approval dialog must be accepted locally.", "test-local-agent", {}, false, true]
+  ["lab_run_local_agent_tests", "Run the local-agent validation suite (Node MCP protocol tests, PowerShell syntax validation and local smoke tests). A Windows approval dialog must be accepted locally.", "test-local-agent", {}, false, true]
 ];
 
 const schemas = {
