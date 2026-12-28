@@ -25,4 +25,4 @@ The first worker should validate tasks and return structured results without Git
 
 ## Local Windows operator helper
 
-The repository also includes a separate local PowerShell helper in [local-powershell](local-powershell/README.md). It is not an Azure worker, queue consumer, n8n integration or remote shell. It provides fixed local inspection actions and explicitly approved Git fetch/fast-forward operations. It does not expose a network listener or permit arbitrary command execution.
+The repository also includes a Windows-local operator agent in [local-powershell](local-powershell/README.md). It exposes fixed Git, Docker, Azure CLI read-only, file-inspection and smoke-test tools through a local MCP stdio server. Git synchronization and test execution require a Windows approval dialog. It is not an Azure worker, queue consumer or n8n runtime, and it does not expose a network listener or permit arbitrary command execution. Local history and result files are stored under the current Windows user's LocalAppData. Direct PostgreSQL task persistence remains disabled while the runtime gate is closed; the local MCP server must not bypass that boundary.
