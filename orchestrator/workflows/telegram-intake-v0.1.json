@@ -345,7 +345,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const update = $input.item.json;\nconst message = update.message;\nconst text = typeof message?.text === 'string' ? message.text : '';\nconst match = text.match(/^\\/new(?:@[A-Za-z0-9_]+)?(?:\\\\s+([\\\\s\\\\S]*))?$/i);\nconst objective = (match?.[1] ?? '').trim();\nconst updateId = update.update_id;\n\nconst valid =\n  Number.isSafeInteger(updateId) &&\n  updateId >= 0 &&\n  objective.length >= 1 &&\n  objective.length <= 12000;\n\nreturn {\n  json: {\n    valid,\n    update_id: updateId,\n    objective,\n  },\n};"
+        "jsCode": "const update = $input.item.json;\nconst message = update.message;\nconst text = typeof message?.text === 'string' ? message.text : '';\nconst trimmed = text.trim();\nconst commandToken = trimmed.split(/\\s/, 1)[0] ?? '';\nconst command = commandToken.split('@')[0].toLowerCase();\nconst objective = trimmed.slice(commandToken.length).trim();\nconst updateId = update.update_id;\n\nconst valid =\n  command === '/new' &&\n  Number.isSafeInteger(updateId) &&\n  updateId >= 0 &&\n  objective.length >= 1 &&\n  objective.length <= 12000;\n\nreturn {\n  json: {\n    valid,\n    update_id: updateId,\n    objective,\n  },\n};"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
