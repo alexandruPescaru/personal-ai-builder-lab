@@ -35,7 +35,7 @@ The project has moved beyond the initial Azure and repository scaffold. The loca
 | Azure foundation | Provisioned | Development resources exist across Sweden Central and Switzerland North. See the [infrastructure inventory](infrastructure/docs/current-inventory.md). |
 | Bicep and infrastructure CI | Implemented | Bicep baseline is version-controlled; GitHub Actions builds, lints and compiles parameters. |
 | Azure OIDC workflows | Implemented; setup pending | Plan/deploy workflows and bootstrap script exist. Azure identities, federation and GitHub environments still need configuration. |
-| GitHub governance | Documented; enforcement pending | Branching policy and ruleset definition exist. The ruleset must still be activated in GitHub settings. |
+| GitHub governance | Active; ruleset exports synchronized | Rulesets for `main` and `project-orchestrator-dev` are active. Both require the `Branch naming convention` status check and have zero required approving reviews. The live `main` ruleset requires last-push approval; the dev ruleset does not. |
 | n8n and Telegram | Local prototype; `/new` workflow committed but inactive | Local n8n, Telegram bot, command routing and sender/chat checks work. The versioned `/new` workflow calls the restricted PostgreSQL intake function. It has been imported locally but remains inactive and unpublished; its PostgreSQL node has not yet been executed by n8n. |
 | PostgreSQL task persistence | Implemented, security-reviewed and controlled intake-tested | Migration, task lifecycle, policy controls, leases, fencing, transactional outbox and tests are committed. A single restricted-principal intake test created an `accepted` task with approval required and no outbox entry. Runtime quarantine was then verified; the gate is currently closed and runtime principals are disabled. |
 | Azure queue dispatch | Provisioned; runtime pending | Queues exist, but the dispatcher and worker consumers are not implemented. |
@@ -43,6 +43,19 @@ The project has moved beyond the initial Azure and repository scaffold. The loca
 | Evaluation and self-improvement | Planned | Rubrics, evaluation workflows and controlled skill improvement remain future work. |
 
 The distinction between a committed implementation, a locally running prototype and a deployed Azure service is intentional. A repository scaffold or workflow definition does not mean that the corresponding service is operational.
+
+### Current savepoint — 28 December 2026
+
+- PR #20 committed the Telegram `/new` intake workflow.
+- PR #21 recorded the controlled database-level intake acceptance test.
+- PR #22 aligned both committed ruleset exports with the active GitHub rulesets.
+- The remote `project-orchestrator-dev` branch includes PR #22. The local checkout was last verified clean at the preceding checkpoint and must be fast-forwarded from origin before the next local work session.
+- The local n8n workflow is imported but remains inactive and unpublished. Its PostgreSQL node has not yet been executed through n8n.
+- The database-level test created task `814c0022-7bae-4b5f-b55c-7bdd87e82a0c` using update ID `987654329`. It remained `accepted`, required approval, had no worker profile and created zero outbox entries.
+- Runtime quarantine was verified after that test: the gate is closed, runtime principals are disabled and their bound login OIDs are cleared.
+- No queue dispatch, worker execution or Azure runtime change has occurred.
+
+The next acceptance target is **one controlled execution of the `/new` PostgreSQL node through local n8n**. This is not yet a Telegram webhook or production end-to-end acceptance test.
 
 ## Target architecture
 
@@ -153,7 +166,7 @@ The intended lifecycle is:
 - Require explicit approval for destructive Azure operations, RBAC changes and network boundary changes.
 - Agent self-improvement must produce a reviewable pull request.
 
-The repository contains branch naming validation and an importable ruleset definition. GitHub currently requires a manual settings step to activate server-side branch protection; the presence of the JSON file does not enforce it.
+The repository contains branch naming validation and committed ruleset definitions. The `main` and `project-orchestrator-dev` rulesets are active in GitHub. Their JSON exports are synchronized with the live configuration: zero required approving reviews on both branches, `require_last_push_approval` enabled on `main` and disabled on `project-orchestrator-dev`, and `Branch naming convention` required on both. A future ruleset import must preserve these settings.
 
 ## Azure foundation
 
@@ -181,7 +194,7 @@ These workflows are **not operational yet**. The plan and deployment identities,
 
 ## Orchestration and task persistence
 
-The first orchestration increment uses n8n and Telegram. The local Docker Compose stack runs n8n with PostgreSQL, and a private Telegram bot can receive commands and return basic responses. The local workflow supports command routing and sender/chat checks. The committed `/new` workflow validates its input and calls `lab.intake()` using a dedicated least-privilege intake principal. It was imported into local n8n and remains inactive and unpublished. Its PostgreSQL node has not yet been executed through n8n. The `/status` and `/cancel` paths are not yet connected to persisted task operations.
+The first orchestration increment uses n8n and Telegram. The local Docker Compose stack runs n8n with PostgreSQL, and a private Telegram bot can receive commands and return basic responses. The local workflow supports command routing and sender/chat checks. The committed `/new` workflow performs command-level validation and calls `lab.intake()` using a dedicated least-privilege intake principal. The database caller contract also requires full task-envelope JSON Schema validation; the exported workflow's current validation node checks the command, update ID and objective length, so full-schema validation remains an explicit integration gate. The workflow is imported into local n8n but remains inactive and unpublished. Its PostgreSQL node has not yet been executed through n8n. The `/status` and `/cancel` paths are not yet connected to persisted task operations.
 
 The PostgreSQL task-persistence foundation is committed to `project-orchestrator-dev` and has passed its local test suite. It provides:
 - Authoritative task envelopes and state transitions in PostgreSQL.
@@ -192,6 +205,19 @@ The PostgreSQL task-persistence foundation is committed to `project-orchestrator
 - Per-task result access and conservative rollback checks.
 
 The queue contract is deliberately small: messages contain only `task_id` and `schema_version`. PostgreSQL remains authoritative; queue delivery is at least once and duplicates are expected.
+
+### Next integration sequence: Telegram `/new` to PostgreSQL
+
+1. **Synchronize the local repository.** Fetch origin and fast-forward the local `project-orchestrator-dev` branch. Confirm a clean working tree before changing the local n8n workflow or related files.
+2. **Reconcile the imported n8n workflow.** Confirm it matches the committed `orchestrator/workflows/telegram-intake-v0.1.json`. Keep the workflow inactive and unpublished. Bind the `Create task in PostgreSQL` node to the dedicated `lab_telegram_intake` credential, not the n8n internal database or operator credential.
+3. **Close the contract gap.** Add or verify full validation of the generated task envelope against `contracts/task-envelope.schema.json` before calling `lab.intake()`. The existing command validation (safe Telegram update ID and objective length 1–12,000) is not a substitute for full schema validation. Keep sender/chat authorization before database access.
+4. **Preflight PostgreSQL.** Confirm the intended local database, intake principal, login binding, `telegram-primary` source, enabled `research` policy and approval requirement. Confirm the current runtime gate is closed and principals are quarantined. Do not execute the node while the gate is closed.
+5. **Run one controlled n8n intake test.** Under an explicitly approved test window, use the guarded principal activation and `lab.open_runtime` procedure with independently checked principal/policy manifests. Execute only the PostgreSQL intake node with a unique synthetic Telegram update ID and a bounded test objective. Do not activate the Telegram trigger or expose local n8n as a public webhook for this test.
+6. **Verify the database result.** Confirm the node returns a task ID and `created = true`; the persisted task is `accepted`; the trusted policy requires approval; no worker profile is assigned; and no outbox entry exists. Repeat with the same update ID only if specifically testing idempotency, and confirm the same task ID is returned with `created = false`.
+7. **Quarantine immediately.** Call `lab.quarantine_runtime()` after the test. Verify `lab.runtime_control.is_open = false`, both runtime principals are disabled and their bound login OIDs are cleared. Record the task ID, update ID, execution evidence and quarantine result without exposing credentials.
+8. **Accept or remediate.** Treat this as a pass only if all checks succeed. If any check fails, quarantine, preserve execution/error evidence with secrets redacted, and fix the workflow or database contract before another attempt.
+
+The local n8n test validates the database integration node and task persistence. It does not validate Telegram's public webhook delivery, Azure PostgreSQL connectivity, queue dispatch or worker execution. Those remain separate acceptance stages. The runtime gate must remain closed outside an explicitly approved controlled test.
 
 **Not implemented yet:** end-to-end execution of the imported n8n `/new` workflow, persisted `/status` and `/cancel` operations, the Azure Storage Queue dispatcher, queue consumers, lease recovery runtime and Container Apps Job workers. The controlled database-level intake test used update ID `987654329` and created task `814c0022-7bae-4b5f-b55c-7bdd87e82a0c`. The task remained `accepted`, required approval, had no worker profile and produced zero outbox entries. The runtime was immediately quarantined; `lab.runtime_control.is_open` is `false`, and both runtime principals are disabled with their bound OIDs cleared. No queue dispatch or worker execution occurred. The database test does not prove that the n8n workflow executes successfully.
 
@@ -276,7 +302,7 @@ The roadmap tracks verified project progress. Completed items mean the implement
 - [x] Document branch conventions, agent contribution rules and the importable `main` ruleset.
 - [ ] Configure Azure plan/deploy identities, federated credentials and GitHub environments.
 - [ ] Run and verify Azure What-If through GitHub Actions.
-- [ ] Activate and verify the GitHub `main` ruleset and required checks.
+- [x] Activate and verify the GitHub `main` and `project-orchestrator-dev` rulesets and required branch-naming check.
 - [ ] Confirm PostgreSQL administrator credential rotation and review actual Azure costs.
 
 ### 2. Orchestration and durable task lifecycle
@@ -288,7 +314,8 @@ The roadmap tracks verified project progress. Completed items mean the implement
 - [x] Implement PostgreSQL task persistence, intake policies, approval/profile gates, leases, fencing, cancellation, retry and transactional outbox.
 - [x] Add local PostgreSQL migration, concurrency, security and rollback tests.
 - [x] Commit the versioned Telegram `/new` intake workflow to GitHub.
-- [ ] Execute the imported `/new` workflow through n8n and verify the persisted result.
+- [ ] Add or verify full task-envelope JSON Schema validation in the n8n `/new` path.
+- [ ] Execute one controlled `/new` PostgreSQL-node test through local n8n; verify accepted state, approval requirement, no profile and no outbox entry, then quarantine and verify closure.
 - [ ] Verify PostgreSQL credential rotation, create the dedicated remote application database/role and confirm private connectivity.
 - [x] Verify the local n8n PostgreSQL connection using a dedicated least-privilege intake principal.
 - [ ] Complete end-to-end n8n `/new` intake verification and connect `/status` to PostgreSQL.
