@@ -190,7 +190,7 @@ rl.on("line", line => {
   try { message = JSON.parse(line); }
   catch { send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Invalid JSON." } }); return; }
   requestQueue = requestQueue.then(() => handle(message)).catch(error => {
-    process.stderr.write("MCP request handling failed: " + (error?.message ?? "unknown error") + "\\n");
+    process.stderr.write("MCP request handling failed: " + (error?.message ?? "unknown error") + "\n");
   });
 });
 rl.on("close", () => process.exit(0));
