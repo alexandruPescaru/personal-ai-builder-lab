@@ -13,7 +13,7 @@ function Assert([bool]$Condition,[string]$Name) {
 function Run-Helper([string[]]$Arguments) {
  $si=[Diagnostics.ProcessStartInfo]::new()
  $si.FileName=$pwsh;$si.WorkingDirectory=$repo;$si.UseShellExecute=$false;$si.CreateNoWindow=$true;$si.RedirectStandardOutput=$true;$si.RedirectStandardError=$true
- foreach($a in @('-NoLogo','-NoProfile','-File',$helper)+$Arguments){[void]$si.ArgumentList.Add($a)}
+ foreach($a in @('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',$helper)+$Arguments){[void]$si.ArgumentList.Add($a)}
  $p=[Diagnostics.Process]::new();$p.StartInfo=$si
  try{$null=$p.Start();$o=$p.StandardOutput.ReadToEnd();$e=$p.StandardError.ReadToEnd();$p.WaitForExit();return [pscustomobject]@{Code=$p.ExitCode;Out=$o;Err=$e}}
  finally{$p.Dispose()}
