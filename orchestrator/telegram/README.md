@@ -32,7 +32,7 @@ Authorization is based on numeric Telegram user ID and chat ID. Default policy:
 Every approval message must include the action, target, relevant diff/What-If summary, expiry and approval ID. An approval token is single-use and bound to one task/action.
 
 ## Response behavior
-Return a task ID immediately after durable task creation and queue dispatch. Report progress from persisted state, not in-memory workflow execution. Never report success until the worker result is persisted and validated.
+Return a task ID immediately after durable task creation. Report queue dispatch only after the authorized outbox delivery has occurred. Report progress from persisted state, not in-memory workflow execution. Never report success until the worker result is persisted and validated.
 
 
 ## PostgreSQL intake integration
