@@ -21,7 +21,7 @@ function Protect-Output([AllowEmptyString()][string]$Value) {
  $safe=$Value
  $safe=[regex]::Replace($safe,'(?i)(authorization\s*[:=]\s*bearer\s+)[^\s,;]+','$1[REDACTED]')
  $safe=[regex]::Replace($safe,'(?i)(bearer\s+)[A-Za-z0-9._~+/-]+=*','$1[REDACTED]')
- $safe=[regex]::Replace($safe,'(?i)(["'']?(?:password|passwd|secret(?:_key|accesskey)?|secretaccesskey|private[_-]?key|client[_-]?secret|connection[_-]?string|access[_-]?token|refresh[_-]?token|access[_-]?key|api[_-]?key|account[_-]?key|shared[_-]?access[_-]?signature|token)["'']?\s*[:=]\s*)("[^"]*"|''[^'']*''|[^\s,;]+)','$1[REDACTED]')
+ $safe=[regex]::Replace($safe,'(?i)(["'']?(?:password|passwd|pwd|secret(?:_key|accesskey)?|secretaccesskey|private[_-]?key|client[_-]?secret|connection[_-]?string|access[_-]?token|refresh[_-]?token|access[_-]?key|api[_-]?key|account[_-]?key|shared[_-]?access[_-]?signature|token)["'']?\s*[:=]\s*)("[^"]*"|''[^'']*''|[^\s,;]+)','$1[REDACTED]')
  $safe=[regex]::Replace($safe,'(?i)(AccountKey|SharedAccessSignature|pwd|password)=([^;''"\s]+)','$1=[REDACTED]')
  if ($safe.Length -gt 16000) { $safe=$safe.Substring(0,16000)+([Environment]::NewLine+'[TRUNCATED]') }
  return $safe
