@@ -1,0 +1,14 @@
+{
+  "name": "ai-builder-lab-local-agent",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node mcp/server.mjs",
+    "check": "node --check mcp/server.mjs",
+    "test": "node --test"
+  }
+}
