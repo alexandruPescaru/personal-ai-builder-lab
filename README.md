@@ -28,7 +28,7 @@ The lab combines agent workflows, reusable skills, isolated coding workers, GitH
 
 ## Current implementation status
 
-The project has moved beyond the initial Azure and repository scaffold. The local orchestration prototype, versioned Telegram `/new` intake workflow and PostgreSQL task-persistence foundation are in place. A controlled database-level intake test has passed. The full n8n-to-PostgreSQL workflow execution and downstream dispatch path are not yet accepted as operational.
+The project has moved beyond the initial Azure and repository scaffold. The local Telegram → n8n → PostgreSQL `/new` intake path has passed one controlled end-to-end test through the temporary Cloudflare Quick Tunnel. The accepted task remained approval-gated and undispatched. After the test, the workflow was deactivated and PostgreSQL runtime quarantine was verified. Queue dispatch, workers and Azure runtime deployment remain out of scope. See the [latest project checkpoint](docs/status/2026-12-28-project-checkpoint.md) for task-level evidence and the exact safe resume state.
 
 | Area | Current status | What this means |
 |---|---|---|
@@ -43,21 +43,17 @@ The project has moved beyond the initial Azure and repository scaffold. The loca
 | Local PowerShell operator agent | Implemented; local installation pending | A Windows-local MCP stdio server provides fixed Git, Docker, Azure read-only, file-inspection and smoke-test tools. State-changing Git operations and tests require local Windows approval. It is not connected to PostgreSQL task persistence. |
 | Evaluation and self-improvement | Planned | Rubrics, evaluation workflows and controlled skill improvement remain future work. |
 
-The distinction between a committed implementation, a locally running prototype and a deployed Azure service is intentional. A repository scaffold or workflow definition does not mean that the corresponding service is operational.
+The distinction be### Current savepoint — 28 December 2026
 
-### Current savepoint — 28 December 2026
+- The controlled Telegram `/new` end-to-end acceptance test passed through the temporary Cloudflare Quick Tunnel.
+- Test task: `b75ac614-946e-41a3-bef8-3ddae330200a`; status `accepted`, approval required, no approval granted, no worker profile, dispatch generation `0`.
+- n8n workflow `telegram-intake-v0.1` was active only for the controlled test and is now confirmed **inactive**.
+- PostgreSQL runtime quarantine is verified: gate closed, both runtime principals disabled and unbound.
+- The outbox status query returned zero rows. No queue dispatch, worker execution or Azure runtime deployment occurred.
+- The interim public hostname `physically-gap-pizza-pools.trycloudflare.com` is a temporary Quick Tunnel. Permanent Named Tunnel work remains tracked in [issue #28](https://github.com/alexandruPescaru/personal-ai-builder-lab/issues/28).
+- The full evidence and next steps are in the [28 December 2026 project checkpoint](docs/status/2026-12-28-project-checkpoint.md).
 
-- PR #20 committed the Telegram `/new` intake workflow.
-- PR #21 recorded the controlled database-level intake acceptance test.
-- PR #22 aligned both committed ruleset exports with the active GitHub rulesets.
-- The remote `project-orchestrator-dev` branch includes PR #22. The local checkout was last verified clean at the preceding checkpoint and must be fast-forwarded from origin before the next local work session.
-- The local n8n workflow is imported but remains inactive and unpublished. Its PostgreSQL node has not yet been executed through n8n.
-- The database-level test created task `814c0022-7bae-4b5f-b55c-7bdd87e82a0c` using update ID `987654329`. It remained `accepted`, required approval, had no worker profile and created zero outbox entries.
-- Runtime quarantine was verified after that test: the gate is closed, runtime principals are disabled and their bound login OIDs are cleared.
-- No queue dispatch, worker execution or Azure runtime change has occurred.
-
-The next acceptance target is **one controlled execution of the `/new` PostgreSQL node through local n8n**. This is not yet a Telegram webhook or production end-to-end acceptance test.
-
+This checkpoint does not authorize another runtime test, queue dispatch, worker execution, Azure deployment or merge to `main`.
 
 ### Local Windows execution bridge
 
