@@ -96,7 +96,18 @@ try {
   'azure-resource-group' {if($ResourceGroup-notmatch '^[A-Za-z0-9_.()\-]{1,90}$'){throw 'Invalid resource group name.'};$r=Invoke-Process (Get-Executable 'az') @('group','show','--name',$ResourceGroup,'--query','{name:name,location:location,id:id,provisioningState:properties.provisioningState}','--output','json') $repo 30}
   'file-list' {$target=Get-SafeRepoPath $RelativePath;if(-not(Test-Path -LiteralPath $target -PathType Container)){throw 'Directory does not exist.'};$items=Get-ChildItem -LiteralPath $target -File -Force|Where-Object{$_.Name-notmatch '(^\.env($|\.)|secret|credential|token|\.pem$|\.pfx$|\.key$)'}|Select-Object -First 200 @{n='name';e={$_.Name}},@{n='size_bytes';e={$_.Length}},@{n='last_write_utc';e={$_.LastWriteTimeUtc.ToString('o')}};$stdout=$items|ConvertTo-Json -Depth 4;$exitCode=0;$duration=([DateTime]::UtcNow-$started).TotalMilliseconds}
   'file-read' {$target=Get-SafeRepoPath $RelativePath;if(-not(Test-Path -LiteralPath $target -PathType Leaf)){throw 'File does not exist.'};$item=Get-Item -LiteralPath $target -Force;if($item.Length-gt 65536){throw 'File exceeds 64 KiB limit.'};$bytes=[IO.File]::ReadAllBytes($target);if($bytes-contains 0){throw 'Binary files cannot be inspected.'};$stdout=[Text.Encoding]::UTF8.GetString($bytes);$exitCode=0;$duration=([DateTime]::UtcNow-$started).TotalMilliseconds}
-  'test-local-agent' {Confirm-LocalAction 'AI Builder Lab test execution' 'Run the checked-in local-agent smoke tests?';$testPath=Join-Path $repo 'workers/local-powershell/tests/Invoke-LocalAgent.Tests.ps1';if(-not(Test-Path -LiteralPath $testPath -PathType Leaf)){throw 'Test script missing.'};$r=Invoke-Process (Get-Executable 'pwsh') @('-NoProfile','-ExecutionPolicy','Bypass','-File',$testPath,'-RepositoryPath',$repo) $repo 180}
+  'test-local-agent' {
+   Confirm-LocalAction 'AI Builder Lab test execution' 'Run the local-agent validation suite? This runs checked-in PowerShell and Node tests.'
+   $syntaxPath=Join-Path $repo 'workers/local-powershell/tests/Test-PowerShellSyntax.ps1'
+   $smokePath=Join-Path $repo 'workers/local-powershell/tests/Invoke-LocalAgent.Tests.ps1'
+   $syntax=Invoke-Process (Get-Executable 'pwsh') @('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',$syntaxPath,'-RepositoryPath',$repo) $repo 60
+   $nodeTest=Invoke-Process (Get-Executable 'node') @('--test','server.test.mjs') (Join-Path $PSScriptRoot 'mcp') 60
+   $smoke=Invoke-Process (Get-Executable 'pwsh') @('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',$smokePath,'-RepositoryPath',$repo) $repo 180
+   $stdout=$syntax.Stdout+[Environment]::NewLine+$nodeTest.Stdout+[Environment]::NewLine+$smoke.Stdout
+   $stderr=$syntax.Stderr+[Environment]::NewLine+$nodeTest.Stderr+[Environment]::NewLine+$smoke.Stderr
+   $exitCode=if($syntax.ExitCode-ne 0){$syntax.ExitCode}elseif($nodeTest.ExitCode-ne 0){$nodeTest.ExitCode}else{$smoke.ExitCode}
+   $duration=$syntax.DurationMs+$nodeTest.DurationMs+$smoke.DurationMs
+  }
  }
  if($Action -in @('git-status','git-log','git-branch','git-diff-check','git-fetch','git-pull-ff','docker-ps','docker-container-status','azure-account','azure-resource-group','test-local-agent')){$stdout=$r.Stdout;$stderr=$r.Stderr;$exitCode=$r.ExitCode;$duration=$r.DurationMs}
  $status=if($exitCode-eq 0){'succeeded'}else{'failed'}
