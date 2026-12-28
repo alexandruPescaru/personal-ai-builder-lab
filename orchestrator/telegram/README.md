@@ -33,3 +33,14 @@ Every approval message must include the action, target, relevant diff/What-If su
 
 ## Response behavior
 Return a task ID immediately after durable task creation and queue dispatch. Report progress from persisted state, not in-memory workflow execution. Never report success until the worker result is persisted and validated.
+
+
+## PostgreSQL intake integration
+
+The initial n8n workflow routes `/new <objective>` to `lab.intake()` using the dedicated `lab_telegram_intake` login and the nonsecret source reference `telegram-primary`.
+
+The Telegram `update_id` is reserved as the idempotency key. Re-delivery of the same update returns the original task ID and does not create another task.
+
+The first slice creates only a `research` task envelope with `web:research` and `model:inference` permissions. A new task remains `accepted`; an operator must assign a worker profile and satisfy the trusted policy's separate approval condition before it can be queued. Telegram intake must not assign profiles, approve, cancel, or dispatch tasks.
+
+The PostgreSQL runtime gate must be opened only through the separately approved runtime activation procedure. Do not test task creation while the gate is closed.
