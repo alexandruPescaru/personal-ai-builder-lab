@@ -1,0 +1,48 @@
+name: Validate local PowerShell agent
+
+on:
+  pull_request:
+    paths:
+      - "workers/local-powershell/**"
+      - "docs/local-execution-bridge.md"
+      - ".github/workflows/validate-local-agent.yml"
+  push:
+    branches:
+      - project-orchestrator-dev
+    paths:
+      - "workers/local-powershell/**"
+      - "docs/local-execution-bridge.md"
+
+permissions:
+  contents: read
+
+jobs:
+  node-mcp:
+    name: MCP protocol tests
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check MCP server syntax
+        working-directory: workers/local-powershell
+        run: node --check mcp/server.mjs
+      - name: Run MCP protocol tests
+        working-directory: workers/local-powershell
+        run: npm test
+
+  powershell:
+    name: PowerShell syntax and smoke tests
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Validate PowerShell syntax
+        shell: pwsh
+        run: ./workers/local-powershell/tests/Test-PowerShellSyntax.ps1 -RepositoryPath $env:GITHUB_WORKSPACE
+      - name: Run local agent smoke tests
+        shell: pwsh
+        run: ./workers/local-powershell/tests/Invoke-LocalAgent.Tests.ps1 -RepositoryPath $env:GITHUB_WORKSPACE
