@@ -57,6 +57,8 @@ test("tool list exposes bounded actions and no general shell", async () => {
     assert.ok(names.includes("lab_run_local_agent_tests"));
     assert.equal(names.some(name => /shell|exec|command/i.test(name)), false);
     assert.equal(response.result.tools.find(tool => tool.name === "lab_git_fetch").annotations.readOnlyHint, false);
+    assert.equal(response.result.tools.find(tool => tool.name === "lab_git_pull_ff").annotations.destructiveHint, true);
+    assert.equal(response.result.tools.find(tool => tool.name === "lab_run_local_agent_tests").annotations.destructiveHint, true);
   } finally { server.close(); }
 });
 
