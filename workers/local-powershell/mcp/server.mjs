@@ -182,12 +182,15 @@ async function handle(message) {
   }
 }
 
+let requestQueue = Promise.resolve();
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity, terminal: false });
 rl.on("line", line => {
   if (!line.trim()) return;
   let message;
   try { message = JSON.parse(line); }
   catch { send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Invalid JSON." } }); return; }
-  void handle(message);
+  requestQueue = requestQueue.then(() => handle(message)).catch(error => {
+    process.stderr.write("MCP request handling failed: " + (error?.message ?? "unknown error") + "\\n");
+  });
 });
 rl.on("close", () => process.exit(0));
