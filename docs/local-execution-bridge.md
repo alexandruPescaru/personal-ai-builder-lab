@@ -43,7 +43,7 @@ There is no network listener. The MCP server is launched by the local client and
 | Docker inspection | ps, one container status/health | Automatic; no environment variables or mounts returned |
 | Azure CLI inspection | account show, resource group show | Automatic; read-only |
 | File inspection | list and read repository-relative files | Automatic; 64 KiB read limit; secret paths and symlinks denied |
-| Test execution | fixed local-agent smoke test script | Local Windows approval dialog |
+| Test execution | fixed local-agent validation suite | Local Windows approval dialog |
 
 There is no tool for arbitrary commands, PowerShell snippets, arbitrary executables, arbitrary arguments, file writes, Docker exec, Azure deployment, Git push, branch deletion, PR merge or credential retrieval.
 
