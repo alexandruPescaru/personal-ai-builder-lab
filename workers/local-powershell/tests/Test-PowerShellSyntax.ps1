@@ -6,7 +6,8 @@ $root=[IO.Path]::GetFullPath($RepositoryPath)
 $files=@(
  'workers/local-powershell/Invoke-LabLocalAction.ps1',
  'workers/local-powershell/Install-LabLocalAgent.ps1',
- 'workers/local-powershell/tests/Invoke-LocalAgent.Tests.ps1'
+ 'workers/local-powershell/tests/Invoke-LocalAgent.Tests.ps1',
+ 'workers/local-powershell/tests/Test-PowerShellSyntax.ps1'
 )
 $errors=@()
 foreach($relative in $files){
