@@ -26,7 +26,7 @@ if($LASTEXITCODE-ne 0){throw 'Could not read Node.js version.'}
 $nodeVersion=[version]($nodeVersionText.TrimStart('v'))
 if($nodeVersion.Major-lt 20){throw 'Node.js 20 or newer is required.'}
 $origin=Invoke-Git @('remote','get-url','origin')
-if($origin -notmatch '(?i)github\.com[:/]alexandruPescaru/personal-ai-builder-lab(?:\.git)?
+if($origin -notmatch '(?i)github\.com[:/]alexandruPescaru/personal-ai-builder-lab(?:\.git)?$'){throw "Unexpected origin URL: $origin. No synchronization was attempted."}
 
 # Preserve the known local backup directory. Stop on every other tracked or untracked change.
 $statusLines=(Invoke-Git @('status','--porcelain','--untracked-files=all')) -split '\r?\n' | Where-Object { $_.Trim() }
