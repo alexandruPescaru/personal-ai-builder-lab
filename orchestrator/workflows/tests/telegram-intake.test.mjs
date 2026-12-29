@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import test from 'node:test';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const workflowPath = join(here, '..', 'telegram-intake-v0.1.json');
+const workflowPath = join(here, '..', 'telegram-intake-v0.2.json');
 const workflow = JSON.parse(readFileSync(workflowPath, 'utf8'));
 const contractPath = join(here, '..', '..', '..', 'contracts', 'task-envelope.schema.json');
 const contractSchema = JSON.parse(readFileSync(contractPath, 'utf8'));
@@ -161,7 +161,43 @@ test('valid /new command produces a valid normalized input', () => {
     valid: true,
     update_id: 987654321,
     objective: 'Test objective',
+    task_type: 'research',
   });
+});
+
+test('valid /code command routes through validated coding envelope creation', () => {
+  const update = structuredClone(authorizedUpdate);
+  update.message.text = '/code@LabBot Add a bounded feature';
+  const parsed = runCodeNode('Validate /new command', update);
+  assert.deepEqual(JSON.parse(JSON.stringify(parsed.json)), {
+    valid: true,
+    update_id: 987654321,
+    objective: 'Add a bounded feature',
+    task_type: 'coding',
+  });
+
+  const built = runCodeNode('Build and validate task envelope', parsed.json).json.envelope;
+  assert.equal(built.task_type, 'coding');
+  assert.equal(built.execution_mode, 'autonomous');
+  assert.equal(built.worker_profile, 'coding');
+  assert.equal(built.timeout_seconds, 1800);
+  assert.equal(built.approval.required_before_execution, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(built.permissions)), [
+    'repo:read', 'repo:branch-write', 'model:inference',
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(built.context)), {
+    project_id: 'personal-ai-builder-lab',
+    repository: 'alexandruPescaru/personal-ai-builder-lab',
+    base_branch: 'project-orchestrator-dev',
+  });
+});
+
+test('/code is authorized through the same private operator-only route as /new', () => {
+  const outputs = workflow.nodes.find((node) => node.name === 'Parse command').parameters.rules.values;
+  const codeOutput = outputs.findIndex((rule) => rule.conditions.conditions[0].rightValue === '/code');
+  assert.notEqual(codeOutput, -1);
+  const route = workflow.connections['Parse command'].main[codeOutput][0];
+  assert.equal(route.node, 'Validate /new command');
 });
 
 test('empty /new objective is rejected and routed to the invalid response', () => {
@@ -172,6 +208,15 @@ test('empty /new objective is rejected and routed to the invalid response', () =
   assert.equal(result.json.valid, false);
   const routes = workflow.connections['Valid /new objective?'].main;
   assert.equal(routes[1][0].node, 'Send Telegram response /new invalid');
+});
+
+test('empty /code objective is rejected before envelope creation', () => {
+  const update = structuredClone(authorizedUpdate);
+  update.message.text = '/code';
+  const result = runCodeNode('Validate /new command', update);
+  assert.equal(result.json.valid, false);
+  assert.equal(result.json.task_type, 'coding');
+  assert.equal(workflow.connections['Valid /new objective?'].main[1][0].node, 'Send Telegram response /new invalid');
 });
 
 test('invalid Telegram update ID is rejected before envelope creation', () => {

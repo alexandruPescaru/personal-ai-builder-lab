@@ -208,6 +208,15 @@ and operators. The database checks
 these requirements, including indirect marker memberships, on activation and
 on each protected call.
 
+For the local Codex prototype, `ops/prepare-coding-worker.sql` is an
+administrator-run preparation script. It creates a unique disabled worker
+login/principal, grants only the existing `lab_worker` group, sets an
+approval-required `telegram-primary` / `coding` policy with explicit rules for
+all seven permission names, and verifies runtime login classification. It
+prompts for the login password through psql's hidden `\password` command. It
+does not activate the principal or open the runtime gate. Review the script
+and verify its postconditions before a separate controlled-test plan.
+
 In one administrator-controlled transaction, create the marker, grant the
 appropriate runtime groups and marker to the login, insert the principal with
 `enabled = false` and an `intake_source` when applicable, call
