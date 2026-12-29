@@ -8,6 +8,8 @@ import test from 'node:test';
 const here = dirname(fileURLToPath(import.meta.url));
 const workflowPath = join(here, '..', 'telegram-intake-v0.1.json');
 const workflow = JSON.parse(readFileSync(workflowPath, 'utf8'));
+const contractPath = join(here, '..', '..', '..', 'contracts', 'task-envelope.schema.json');
+const contractSchema = JSON.parse(readFileSync(contractPath, 'utf8'));
 
 function nodeByName(name) {
   const node = workflow.nodes.find((candidate) => candidate.name === name);
@@ -29,6 +31,26 @@ function runCodeNode(name, input) {
     Set,
   };
   return vm.runInNewContext(`(function () {\n${source}\n})()`, context);
+}
+
+function inlineEnvelopeSchema() {
+  const source = nodeByName('Build and validate task envelope').parameters.jsCode;
+  const schemaStart = source.indexOf('const schema = ');
+  const schemaEnd = source.indexOf('function uuidV4()', schemaStart);
+  assert.notEqual(schemaStart, -1, 'Inline envelope schema was not found');
+  assert.notEqual(schemaEnd, -1, 'Inline envelope schema end was not found');
+  const schemaSource = source.slice(schemaStart, schemaEnd);
+  return vm.runInNewContext(`(function () {\n${schemaSource}\nreturn schema;\n})()`);
+}
+
+function runInlineValidator() {
+  const source = nodeByName('Build and validate task envelope').parameters.jsCode;
+  const validatorStart = source.indexOf('function typeMatches');
+  const validatorEnd = source.indexOf('const errors = [];', validatorStart);
+  assert.notEqual(validatorStart, -1, 'Inline schema validator was not found');
+  assert.notEqual(validatorEnd, -1, 'Inline schema validator body was not found');
+  const validatorSource = source.slice(validatorStart, validatorEnd);
+  return vm.runInNewContext(`(function () {\n${validatorSource}\nreturn { validate };\n})()`);
 }
 
 function authorizationMatches(update) {
@@ -160,6 +182,29 @@ test('envelope builder returns a schema-version 1.0 envelope requiring approval'
   assert.equal(Number.isNaN(Date.parse(envelope.created_at)), false);
   assert.equal(envelope.approval.required_before_execution, true);
   assert.deepEqual(JSON.parse(JSON.stringify(envelope.permissions)), ['web:research', 'model:inference']);
+});
+
+test('embedded workflow schema matches the canonical task-envelope contract', () => {
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(inlineEnvelopeSchema())),
+    contractSchema,
+  );
+});
+
+test('inline validator rejects schema violations before PostgreSQL intake', () => {
+  const { validate } = runInlineValidator();
+  const invalidCases = [
+    [{ ...runCodeNode('Build and validate task envelope', { update_id: 1, objective: 'Check' }).json.envelope, extra: true }, 'additional property'],
+    [{ ...runCodeNode('Build and validate task envelope', { update_id: 1, objective: 'Check' }).json.envelope, task_type: 'unknown' }, 'allowed enum'],
+    [{ ...runCodeNode('Build and validate task envelope', { update_id: 1, objective: 'Check' }).json.envelope, timeout_seconds: 29 }, 'minimum'],
+    [{ ...runCodeNode('Build and validate task envelope', { update_id: 1, objective: 'Check' }).json.envelope, permissions: ['model:inference', 'model:inference'] }, 'duplicate array items'],
+  ];
+
+  for (const [envelope, expectedError] of invalidCases) {
+    const errors = [];
+    validate(envelope, inlineEnvelopeSchema(), '$', errors);
+    assert.ok(errors.some((error) => error.includes(expectedError)), `Expected validation error containing: ${expectedError}`);
+  }
 });
 
 test('envelope builder is upstream of PostgreSQL and throws before that node on invalid input', () => {
