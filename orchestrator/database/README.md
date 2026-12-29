@@ -213,9 +213,31 @@ administrator-run preparation script. It creates a unique disabled worker
 login/principal, grants only the existing `lab_worker` group, sets an
 approval-required `telegram-primary` / `coding` policy with explicit rules for
 all seven permission names, and verifies runtime login classification. It
-prompts for the login password through psql's hidden `\password` command. It
-does not activate the principal or open the runtime gate. Review the script
-and verify its postconditions before a separate controlled-test plan.
+does not set a password, activate the principal or open the runtime gate.
+After the script commits successfully, set the login password separately at a
+psql prompt with `\password lab_worker_coding`; psql hides both entries. A
+password mismatch is handled before psql sends an `ALTER ROLE`, so retry only
+that password command. Do not rerun the preparation script if its role,
+principal or policy postconditions already exist.
+
+If an earlier version of the script stopped at the password prompt while
+inside its transaction, run `ROLLBACK;` before inspecting state. Then verify
+the gate and these nonsecret objects before deciding whether preparation can
+be retried:
+
+```sql
+SELECT is_open FROM lab.runtime_control WHERE singleton;
+SELECT rolname, rolcanlogin FROM pg_roles
+WHERE rolname IN ('lab_worker_coding', 'lab_principal_744ba08ad17b443f9be2e454b2ac7a62');
+SELECT principal_id, login_name, runtime_profiles, worker_profile, enabled,
+       bound_login_oid IS NOT NULL AS login_bound
+FROM lab.principals WHERE login_name = 'lab_worker_coding';
+SELECT bot_ref, task_type, version, enabled, base_requires_approval
+FROM lab.intake_policies WHERE bot_ref = 'telegram-primary' AND task_type = 'coding';
+```
+
+Review the preparation script and verify all postconditions before a separate
+controlled-test plan.
 
 In one administrator-controlled transaction, create the marker, grant the
 appropriate runtime groups and marker to the login, insert the principal with

@@ -36,7 +36,6 @@ $$;
 
 CREATE ROLE lab_worker_coding LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE
     NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 1;
-\password lab_worker_coding
 CREATE ROLE lab_principal_744ba08ad17b443f9be2e454b2ac7a62 NOLOGIN;
 GRANT lab_worker TO lab_worker_coding;
 GRANT lab_principal_744ba08ad17b443f9be2e454b2ac7a62 TO lab_worker_coding;
