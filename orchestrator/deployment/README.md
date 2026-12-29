@@ -46,6 +46,8 @@ docker compose logs -f n8n
 
 Open `http://localhost:5678`. Local development binds to loopback only. It is not a Telegram webhook endpoint and must not be used for production credentials.
 
+PostgreSQL also binds to loopback only on host port `55432` by default, forwarding to container port `5432`. This lets the Windows Codex worker connect to the local database at `127.0.0.1:55432`; it does not expose PostgreSQL to the LAN or Cloudflare Tunnel. Set `POSTGRES_HOST_PORT` in `.env` only if that local port is already in use.
+
 Stop with `docker compose down`. Removing the local database volume is destructive: `docker compose down --volumes`.
 
 ## Initial workflow slices
