@@ -76,6 +76,17 @@ test('worker refuses a non-coding task without starting Codex', async () => {
   assert.equal(database.calls.some((call) => call.sql.includes('lab.complete_task')), false);
 });
 
+test('worker refuses extra envelope permissions without starting Codex', async () => {
+  const database = fakeDatabase({ envelope: { ...envelope, permissions: [...envelope.permissions, 'repo:pull-request'] } });
+  let processCount = 0;
+  await assert.rejects(executeNotification({
+    notification: { task_id: taskId, schema_version: '1.0' }, database,
+    config: { repoRoot: 'C:/repo', worktreeRoot: 'C:/worktrees', baseBranch: 'project-orchestrator-dev', leaseSeconds: 60, git: 'git', codex: 'codex' },
+    processRunner: async () => { processCount += 1; },
+  }), /not eligible/);
+  assert.equal(processCount, 0);
+});
+
 test('loadConfig requires database and explicit local paths without exposing values', () => {
   assert.throws(() => loadConfig({}), /Missing required setting: LAB_WORKER_DATABASE_URL/);
   const config = loadConfig({ LAB_WORKER_DATABASE_URL: 'hidden', LAB_REPOSITORY_ROOT: 'repo', LAB_WORKTREE_ROOT: 'worktrees' });

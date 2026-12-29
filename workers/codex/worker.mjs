@@ -22,7 +22,8 @@ function safeEnvelope(envelope, taskId) {
       || envelope.task_type !== 'coding' || envelope.worker_profile !== 'coding'
       || envelope.execution_mode !== 'autonomous'
       || !Number.isInteger(envelope.timeout_seconds) || envelope.timeout_seconds < 30 || envelope.timeout_seconds > 7200
-      || !Array.isArray(envelope.permissions) || REQUIRED_PERMISSIONS.some((p) => !envelope.permissions.includes(p))) {
+      || !Array.isArray(envelope.permissions) || envelope.permissions.length !== REQUIRED_PERMISSIONS.length
+      || REQUIRED_PERMISSIONS.some((p) => !envelope.permissions.includes(p))) {
     throw new Error('Claimed task is not eligible for the Codex coding worker');
   }
   return envelope;
