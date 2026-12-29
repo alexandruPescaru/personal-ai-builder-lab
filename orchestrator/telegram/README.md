@@ -43,4 +43,10 @@ The Telegram `update_id` is reserved as the idempotency key. Re-delivery of the 
 
 The first slice creates only a `research` task envelope with `web:research` and `model:inference` permissions. A new task remains `accepted`; an operator must assign a worker profile and satisfy the trusted policy's separate approval condition before it can be queued. Telegram intake must not assign profiles, approve, cancel, or dispatch tasks.
 
+The inactive versioned n8n workflow supports `/status <task-id>` through the
+intake principal's limited `get_task_status` permission. It returns only the
+task ID, persisted status, attempt count and update time. `/cancel` remains
+unavailable in this workflow because cancellation requires the distinct
+operator role; do not bind an operator credential to the Telegram intake path.
+
 The PostgreSQL runtime gate must be opened only through the separately approved runtime activation procedure. Do not test task creation while the gate is closed.
