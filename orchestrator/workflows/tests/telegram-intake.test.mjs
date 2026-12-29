@@ -21,6 +21,7 @@ function runCodeNode(name, input) {
   const source = nodeByName(name).parameters.jsCode;
   const context = {
     $input: { item: { json: input } },
+    $json: input,
     Date,
     Error,
     JSON,
@@ -117,6 +118,41 @@ test('authorization false output is wired to access denied, not command parsing'
   const routes = workflow.connections['Authorize sender'].main;
   assert.equal(routes[0][0].node, 'Parse command');
   assert.equal(routes[1][0].node, 'Send Telegram response /access_denied');
+});
+
+test('workflow export remains inactive', () => {
+  assert.equal(workflow.active, false);
+});
+
+test('valid /status command extracts a task UUID', () => {
+  const result = runCodeNode('Validate /status command', {
+    message: { text: '/status B75AC614-946E-41A3-BEF8-3DDAE330200A' },
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(result.json)), {
+    valid: true,
+    task_id: 'b75ac614-946e-41a3-bef8-3ddae330200a',
+  });
+});
+
+test('invalid /status syntax is rejected before PostgreSQL access', () => {
+  for (const text of ['/status', '/status nope', '/status 00000000-0000-0000-0000-000000000000 extra']) {
+    const result = runCodeNode('Validate /status command', { message: { text } });
+    assert.equal(result.json.valid, false, `Expected invalid status input to be rejected: ${text}`);
+  }
+
+  const routes = workflow.connections['Valid /status task ID?'].main;
+  assert.equal(routes[0][0].node, 'Get task status from PostgreSQL');
+  assert.equal(routes[1][0].node, 'Send Telegram response /status invalid');
+});
+
+test('status lookup uses PostgreSQL authoritative status through the intake function', () => {
+  const query = nodeByName('Get task status from PostgreSQL').parameters.query;
+  assert.match(query, /lab\.get_task_status\(requested\.task_id\)/);
+  assert.match(query, /LEFT JOIN LATERAL/);
+  assert.equal(
+    workflow.connections['Format task status response'].main[0][0].node,
+    'Send Telegram response /status',
+  );
 });
 
 test('valid /new command produces a valid normalized input', () => {

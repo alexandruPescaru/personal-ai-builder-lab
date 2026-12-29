@@ -272,11 +272,91 @@
     },
     {
       "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const text = typeof $json.message?.text === 'string' ? $json.message.text.trim() : ''; const match = text.match(/^\\/status(?:@[A-Za-z0-9_]+)?\\s+([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\\s*$/i); return { json: { valid: Boolean(match), task_id: match ? match[1].toLowerCase() : null } };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        656,
+        32
+      ],
+      "id": "b7e5a1a0-4b9e-4e8f-a001-000000000005",
+      "name": "Validate /status command"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "b7e5a1a0-4b9e-4e8f-a001-000000000006",
+              "leftValue": "={{ String($json.valid) }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        864,
+        32
+      ],
+      "id": "b7e5a1a0-4b9e-4e8f-a001-000000000007",
+      "name": "Valid /status task ID?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH requested AS (\n    SELECT ($1::jsonb->>'task_id')::uuid AS task_id\n)\nSELECT requested.task_id::text AS task_id, status.status, status.attempt_count, status.updated_at\nFROM requested\nLEFT JOIN LATERAL lab.get_task_status(requested.task_id) status ON true;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ task_id: $json.task_id }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1088,
+        -16
+      ],
+      "id": "b7e5a1a0-4b9e-4e8f-a001-000000000008",
+      "name": "Get task status from PostgreSQL"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const row = $input.item.json;\nconst response = row.status\n  ? `Task ${row.task_id}\\nStatus: ${row.status}\\nAttempts: ${row.attempt_count}\\nUpdated: ${row.updated_at}`\n  : `No task found for ${row.task_id}.`;\n\nreturn { json: { response_text: response } };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1312,
+        -16
+      ],
+      "id": "b7e5a1a0-4b9e-4e8f-a001-000000000009",
+      "name": "Format task status response"
+    },
+    {
+      "parameters": {
         "method": "POST",
         "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"chat_id\": \"{{ $('Telegram Trigger').item.json.message.chat.id }}\",\n  \"text\": \"Task status lookup is not available yet.\\n\\nUse /new <objective> to submit a task once intake is enabled.\"\n}",
+        "jsonBody": "={{ { chat_id: $('Telegram Trigger').item.json.message.chat.id, text: $json.response_text } }}",
         "options": {}
       },
       "type": "n8n-nodes-base.httpRequest",
@@ -287,6 +367,24 @@
       ],
       "id": "e8495c65-b764-4391-a398-f4f3e3a7cad3",
       "name": "Send Telegram response /status"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { chat_id: $('Telegram Trigger').item.json.message.chat.id, text: 'Usage: /status <task-id>\\n\\nProvide a valid task UUID.' } }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1088,
+        80
+      ],
+      "id": "b7e5a1a0-4b9e-4e8f-a001-00000000000a",
+      "name": "Send Telegram response /status invalid"
     },
     {
       "parameters": {
@@ -497,7 +595,7 @@
         ],
         [
           {
-            "node": "Send Telegram response /status",
+            "node": "Validate /status command",
             "type": "main",
             "index": 0
           }
@@ -528,6 +626,57 @@
         [
           {
             "node": "Valid /new objective?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate /status command": {
+      "main": [
+        [
+          {
+            "node": "Valid /status task ID?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid /status task ID?": {
+      "main": [
+        [
+          {
+            "node": "Get task status from PostgreSQL",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Telegram response /status invalid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get task status from PostgreSQL": {
+      "main": [
+        [
+          {
+            "node": "Format task status response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format task status response": {
+      "main": [
+        [
+          {
+            "node": "Send Telegram response /status",
             "type": "main",
             "index": 0
           }
@@ -575,7 +724,7 @@
       ]
     }
   },
-  "active": true,
+  "active": false,
   "settings": {
     "executionOrder": "v1",
     "binaryMode": "separate"

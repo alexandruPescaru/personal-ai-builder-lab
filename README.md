@@ -196,7 +196,7 @@ These workflows are **not operational yet**. The plan and deployment identities,
 
 ## Orchestration and task persistence
 
-The first orchestration increment uses n8n and Telegram. The local Docker Compose stack runs n8n with PostgreSQL, and a private Telegram bot can receive commands and return basic responses. The local workflow supports command routing and sender/chat checks. The committed `/new` workflow performs command-level validation and calls `lab.intake()` using a dedicated least-privilege intake principal. The database caller contract also requires full task-envelope JSON Schema validation; the exported workflow's current validation node checks the command, update ID and objective length, so full-schema validation remains an explicit integration gate. The workflow is imported into local n8n but remains inactive and unpublished. Its PostgreSQL node has not yet been executed through n8n. The `/status` and `/cancel` paths are not yet connected to persisted task operations.
+The first orchestration increment uses n8n and Telegram. The local Docker Compose stack runs n8n with PostgreSQL, and a private Telegram bot can receive commands and return basic responses. The committed `/new` workflow validates its generated envelope against an embedded copy of the versioned schema; workflow tests verify that copy stays aligned with the canonical contract. `/status <task-id>` now validates the UUID and reads limited persisted status through the intake principal. The exported workflow is inactive and unpublished, and its status and intake database nodes have not been exercised through n8n. `/cancel` remains unavailable because cancellation requires the separate operator role; no operator credential is bound to the intake path.
 
 The PostgreSQL task-persistence foundation is committed to `project-orchestrator-dev` and has passed its local test suite. It provides:
 - Authoritative task envelopes and state transitions in PostgreSQL.
@@ -221,7 +221,7 @@ The queue contract is deliberately small: messages contain only `task_id` and `s
 
 The local n8n test validates the database integration node and task persistence. It does not validate Telegram's public webhook delivery, Azure PostgreSQL connectivity, queue dispatch or worker execution. Those remain separate acceptance stages. The runtime gate must remain closed outside an explicitly approved controlled test.
 
-**Not implemented yet:** end-to-end execution of the imported n8n `/new` workflow, persisted `/status` and `/cancel` operations, the Azure Storage Queue dispatcher, queue consumers, lease recovery runtime and Container Apps Job workers. The controlled database-level intake test used update ID `987654329` and created task `814c0022-7bae-4b5f-b55c-7bdd87e82a0c`. The task remained `accepted`, required approval, had no worker profile and produced zero outbox entries. The runtime was immediately quarantined; `lab.runtime_control.is_open` is `false`, and both runtime principals are disabled with their bound OIDs cleared. No queue dispatch or worker execution occurred. The database test does not prove that the n8n workflow executes successfully.
+**Not implemented or verified yet:** end-to-end execution of the imported n8n `/new` or `/status` database nodes, `/cancel` through a separately approved operator authorization path, the Azure Storage Queue dispatcher, queue consumers, lease recovery runtime and Container Apps Job workers. The controlled database-level intake test used update ID `987654329` and created task `814c0022-7bae-4b5f-b55c-7bdd87e82a0c`. The task remained `accepted`, required approval, had no worker profile and produced zero outbox entries. The runtime was immediately quarantined; `lab.runtime_control.is_open` is `false`, and both runtime principals are disabled with their bound OIDs cleared. No queue dispatch or worker execution occurred. The database test does not prove that the n8n workflow executes successfully.
 
 See:
 - [n8n deployment and operations](orchestrator/deployment/README.md)
@@ -316,14 +316,15 @@ The roadmap tracks verified project progress. Completed items mean the implement
 - [x] Implement PostgreSQL task persistence, intake policies, approval/profile gates, leases, fencing, cancellation, retry and transactional outbox.
 - [x] Add local PostgreSQL migration, concurrency, security and rollback tests.
 - [x] Commit the versioned Telegram `/new` intake workflow to GitHub.
-- [ ] Add or verify full task-envelope JSON Schema validation in the n8n `/new` path.
+- [x] Add full task-envelope validation to n8n `/new` and verify embedded schema parity with the canonical contract.
 - [ ] Execute one controlled `/new` PostgreSQL-node test through local n8n; verify accepted state, approval requirement, no profile and no outbox entry, then quarantine and verify closure.
 - [ ] Verify PostgreSQL credential rotation, create the dedicated remote application database/role and confirm private connectivity.
 - [x] Verify the local n8n PostgreSQL connection using a dedicated least-privilege intake principal.
-- [ ] Complete end-to-end n8n `/new` intake verification and connect `/status` to PostgreSQL.
+- [x] Connect `/status` to PostgreSQL through the limited intake principal (workflow tests pass; live node execution remains pending).
+- [ ] Complete controlled end-to-end n8n `/new` and `/status` database verification.
 - [ ] Implement the outbox dispatcher and Azure Storage Queue delivery.
 - [ ] Implement queue consumers, lease recovery and result notifications.
-- [ ] Connect `/new`, `/status` and `/cancel` to durable task operations.
+- [ ] Connect `/cancel` to a separately approved, least-privilege operator authorization path.
 
 ### 3. Agent execution and product workflows
 
