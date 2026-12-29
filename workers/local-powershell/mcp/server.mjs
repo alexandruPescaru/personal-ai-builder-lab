@@ -5,8 +5,8 @@ import path from "node:path";
 import readline from "node:readline";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(here, "../..");
-const actionScript = path.join(here, "Invoke-LabLocalAction.ps1");
+const repoRoot = path.resolve(here, "../../..");
+const actionScript = path.resolve(here, "..", "Invoke-LabLocalAction.ps1");
 const powershell = process.env.LAB_POWERSHELL || "pwsh";
 const protocolVersion = "2025-03-26";
 const maxResponseChars = 18000;
