@@ -29,7 +29,7 @@ From this directory, install the pinned PostgreSQL client and run fake-backed
 tests:
 
 ```powershell
-npm install
+npm ci
 npm test
 ```
 
