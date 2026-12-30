@@ -5,7 +5,7 @@ import { spawn, execFileSync as exec } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { operator, execute, objective, scope } from './worker.mjs';
+import { operator, execute, objective, scope, submit } from './worker.mjs';
 import { validate, cleanEnv, dockerHost } from './sandbox.mjs';
 import { artifacts } from './artifacts.mjs';
 import { disposable } from './fixtures.mjs';
@@ -15,7 +15,8 @@ process.env = { ...cleanEnv(), DOCKER_HOST: dockerHost };
 
 const source = fileURLToPath(new URL('../../', import.meta.url));
 const box = 'lab-b-' + randomUUID();
-const retain = process.argv.includes('--artifacts');
+const local = process.argv.includes('--local');
+const retain = local || process.argv.includes('--artifacts');
 let fixture;
 exec(
   'docker',
@@ -161,14 +162,28 @@ try {
         ');',
     );
   }
-  for (const p of policies)
+  if (local)
+    policies.unshift({
+      ...policies[0],
+      bot_ref: 'operator-local',
+      permission_rules: { ...policies[0].permission_rules, 'artifact:write': true },
+    });
+  for (const p of policies.filter((p) => p.bot_ref === 'telegram-primary'))
     sql(
-      "SELECT lab.set_intake_policy('telegram-primary'," +
+      'SELECT lab.set_intake_policy(' +
+        q(p.bot_ref) +
+        ',' +
         q(p.task_type) +
         ',true,true,' +
         json(p.permission_rules) +
         ');',
     );
+  const configure = (enabled) =>
+    sql('SET ROLE lab_owner; SELECT lab_local.configure_intake(' + enabled + ')');
+  if (local) {
+    sql('SET ROLE lab_owner;\n' + read('workers/codex/local-bridge.sql'));
+    assert.equal(configure(true), '1');
+  }
   function activate(profile) {
     const records = principals.map((p) => ({ ...p, enabled: p.runtime_profiles[0] === profile }));
     const p = records.find((p) => p.enabled);
@@ -210,8 +225,67 @@ try {
     op = 'lab_operator_login';
   activate('intake');
   const intake = "SELECT * FROM lab.intake('telegram-primary',1," + json(env) + ',1)';
-  assert.equal(sql(intake, 'lab_telegram_intake'), id + '|t');
-  assert.equal(sql(intake, 'lab_telegram_intake'), id + '|f');
+  if (local) {
+    const request = (key) => 'SELECT lab_local.submit(' + q(key) + ')';
+    assert.throws(() => sql(request(id), 'lab_telegram_intake'), /permission denied/);
+    const spoof = { ...env, task_id: randomUUID(), requested_by: 'local:authorized-operator' };
+    sql("SELECT * FROM lab.intake('telegram-primary',1," + json(spoof) + ',1)', 'lab_telegram_intake');
+    activate('operator');
+    const preview = (key) => 'SELECT lab_local.preview(' + q(key) + ')';
+    assert.throws(() => sql(request(spoof.task_id), op), /another source/);
+    assert.throws(() => sql(preview(spoof.task_id), op), /invalid task provenance/);
+    sql('SELECT lab.cancel_task(' + q(spoof.task_id) + ')', op);
+    const abandoned = randomUUID();
+    assert.equal(sql(request(abandoned), op), 't');
+    assert.throws(() => sql(request(id), op), /not isolated/);
+    assert.throws(() => sql('SELECT lab_local.configure_intake(false)', op), /permission denied/);
+    sql('SELECT lab.quarantine_runtime()');
+    assert.throws(() => configure(false), /drain local intake/);
+    assert.throws(() => sql(request(id), op));
+    activate('operator');
+    const cancel = 'SELECT lab.cancel_task(' + q(abandoned) + ')';
+    assert.equal(sql(cancel, op), 't');
+    assert.equal(sql(cancel, op), 'f');
+    assert.equal(
+      sql('SELECT status,attempt_count FROM lab.tasks WHERE task_id=' + q(abandoned)),
+      'cancelled|0',
+    );
+    const reply = await session(op, (db) => submit(db, id));
+    assert.deepEqual(reply, { id, created: true });
+    assert.equal(sql(request(id), op), 'f');
+    assert.throws(() => sql('SELECT lab.approve_task(' + q(id) + ')', op), /reserved local task/);
+    assert.equal(sql('SELECT count(*) FROM lab.telegram_updates WHERE task_id=' + q(id)), '0');
+    assert.throws(
+      () =>
+        sql(
+          'BEGIN; SELECT lab.assign_task_profile(' +
+            q(id) +
+            ",'coding'); SELECT lab.approve_task(" +
+            q(id) +
+            '); COMMIT',
+          op,
+        ),
+      /reserved local task/,
+    );
+    const reviewed = JSON.parse(sql(preview(id), op));
+    assert.equal(reviewed.source, 'operator-local');
+    const approve =
+      'SELECT lab_local.approve(' +
+      q(id) +
+      ',' +
+      json(reviewed) +
+      ',' +
+      q('a'.repeat(64)) +
+      ',floor(extract(epoch from now()))::bigint+120)';
+    sql('BEGIN;' + approve + ';ROLLBACK', op);
+    assert.deepEqual(JSON.parse(sql(preview(id), op)), reviewed);
+    assert.equal(sql('SELECT count(*) FROM lab_local.delivery'), '0');
+    assert.equal(sql('SELECT count(*) FROM lab.task_outbox'), '0');
+    console.log('Local provenance, idempotency, quarantine, cancellation and approval rollback passed');
+  } else {
+    assert.equal(sql(intake, 'lab_telegram_intake'), id + '|t');
+    assert.equal(sql(intake, 'lab_telegram_intake'), id + '|f');
+  }
   const claim = 'SELECT count(*) FROM lab.claim_task(' + q(id) + ',session_user::text,120)';
   activate('worker');
   assert.equal(sql(claim, worker), '0');
@@ -257,6 +331,18 @@ try {
   assert.equal(sql('SELECT count(*) FROM lab.task_outbox'), '0');
   assert.equal(sql('SELECT count(*) FROM lab_local.delivery'), '1');
   activate('worker');
+  if (local) {
+    assert.throws(
+      () => sql('SELECT lab_local.submit(' + q(randomUUID()) + ')', worker),
+      /permission denied/,
+    );
+    sql("UPDATE lab.tasks SET source_ref='telegram-primary' WHERE task_id=" + q(id));
+    assert.throws(
+      () => sql('SELECT lab_local.claim(' + q(id) + ',' + q(plan.digest) + ')', worker),
+      /no rows|invalid task provenance/,
+    );
+    sql("UPDATE lab.tasks SET source_ref='operator-local' WHERE task_id=" + q(id));
+  }
   assert.throws(() => sql(claim, worker), /reserved local task/);
   assert.throws(() => sql('SELECT lab_local.preview(' + q(id) + ')', worker), /permission denied/);
   assert.throws(
@@ -303,14 +389,31 @@ try {
     () => sql('SELECT lab_local.claim(' + q(id) + ',' + q(plan.digest) + ')', worker),
     /no rows/,
   );
-  activate('intake');
-  assert.equal(
-    sql('SELECT status,attempt_count FROM lab.get_task_status(' + q(id) + ')', 'lab_telegram_intake'),
-    'succeeded|1',
-  );
+  if (local) {
+    assert.equal(
+      sql('SELECT status,attempt_count FROM lab.tasks WHERE task_id=' + q(id)),
+      'succeeded|1',
+    );
+  } else {
+    activate('intake');
+    assert.equal(
+      sql('SELECT status,attempt_count FROM lab.get_task_status(' + q(id) + ')', 'lab_telegram_intake'),
+      'succeeded|1',
+    );
+  }
   sql('SELECT lab.quarantine_runtime()');
   assert.equal(sql('SELECT is_open FROM lab.runtime_control'), 'f');
   const saved = JSON.parse(sql('SELECT envelope FROM lab.task_results WHERE task_id=' + q(id)));
+  if (local) {
+    assert.equal(configure(false), '2');
+    policies[0].enabled = false;
+    policies[0].version = 2;
+    activate('operator');
+    assert.throws(() => sql('SELECT lab_local.submit(' + q(randomUUID()) + ')', op), /no rows/);
+    sql('SELECT lab.quarantine_runtime()');
+    assert.equal(sql('SELECT is_open FROM lab.runtime_control'), 'f');
+    console.log('Disabled local policy rejected submission; runtime closed');
+  }
   if (retain) {
     assert.deepEqual(saved.artifacts, [result.artifact]);
     assert.ok(!JSON.stringify(saved).includes('export function'));
@@ -319,6 +422,7 @@ try {
     const view = await store.read(artifactId, sha256);
     assert.equal(view.approval, plan.digest);
     assert.equal(view.task, id);
+    assert.equal(view.source, local ? 'operator-local' : 'telegram-primary');
     assert.equal(view.tests.independent, 14);
     assert.equal(view.tests.generated, 1);
     assert.equal(view.fence, sql('SELECT claimed_fence FROM lab_local.delivery'));

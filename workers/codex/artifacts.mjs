@@ -104,6 +104,8 @@ export function artifacts({ repo = root, vault = windowsVault(), clock = now } =
       sha256,
       state,
       task: data.task,
+      source: plan.source ?? 'telegram-primary',
+      requester: plan.envelope.requested_by,
       objective,
       base: plan.base,
       approval: data.approval,

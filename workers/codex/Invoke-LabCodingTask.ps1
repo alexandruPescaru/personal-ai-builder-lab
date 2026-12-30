@@ -1,13 +1,19 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Preview','Approve','Execute')][string]$Mode,
+    [Parameter(Mandatory)][ValidateSet('Submit','Preview','Approve','Execute')][string]$Mode,
+    [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')][string]$ReviewedBase,
     [Parameter(Mandatory)][guid]$TaskId,
     [ValidatePattern('^[0-9a-f]{64}$')][string]$Digest,
     [long]$Expiry
 )
 $ErrorActionPreference = 'Stop'
-$arguments = @((Join-Path $PSScriptRoot 'index.mjs'), $Mode, $TaskId.ToString())
-if ($Mode -ne 'Preview') {
+$arguments = @((Join-Path $PSScriptRoot 'index.mjs'), $Mode, $TaskId.ToString(), $ReviewedBase)
+if ($Mode -eq 'Submit') {
+    $confirmation = "Submit $TaskId"
+    if ((Read-Host "Local URL exercise with artifact retention. Type $confirmation") -cne $confirmation) {
+        throw 'Cancelled.'
+    }
+} elseif ($Mode -ne 'Preview') {
     if (-not $Digest) { throw 'Supply the reviewed digest.' }
     if ($Mode -eq 'Approve' -and $Expiry -le 0) { throw 'Supply the preview expiry.' }
     $confirmation = "$Mode $TaskId"
