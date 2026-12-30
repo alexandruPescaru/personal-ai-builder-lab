@@ -7,12 +7,16 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { operator, execute, objective, scope } from './worker.mjs';
 import { validate, cleanEnv, dockerHost } from './sandbox.mjs';
+import { artifacts } from './artifacts.mjs';
+import { disposable } from './fixtures.mjs';
 
 // Ignore remote Docker contexts and all operator/worker connection settings.
 process.env = { ...cleanEnv(), DOCKER_HOST: dockerHost };
 
 const source = fileURLToPath(new URL('../../', import.meta.url));
 const box = 'lab-b-' + randomUUID();
+const retain = process.argv.includes('--artifacts');
+let fixture;
 exec(
   'docker',
   [
@@ -201,6 +205,7 @@ try {
       permissions: ['repo:read', 'repo:branch-write', 'model:inference'],
       approval: { required_before_execution: true },
     };
+  if (retain) env.permissions.push('artifact:write');
   const worker = 'lab_worker_coding',
     op = 'lab_operator_login';
   activate('intake');
@@ -212,7 +217,9 @@ try {
   assert.equal(sql(claim, worker), '0');
   activate('operator');
 
-  const base = 'a'.repeat(40);
+  if (retain) fixture = disposable();
+  const store = retain ? artifacts(fixture) : undefined;
+  const base = fixture?.base ?? 'a'.repeat(40);
   // Keep one psql session per simulated login, including across claim and COMMIT.
   // Only synthetic parameters enter this test transport.
   async function session(user, fn) {
@@ -263,14 +270,15 @@ try {
   );
   sql('UPDATE lab_local.delivery SET expires=' + plan.expiry);
   let calls = 0;
+  const sample = {
+    module:
+      "export function isValidPortfolioUrl(x){try{const u=new URL(x);return typeof x==='string' && /^https:\\/\\/[^/]/i.test(x) && !u.username && !u.password}catch{return false}}",
+    tests:
+      "import test from 'node:test';import assert from 'node:assert/strict';import {isValidPortfolioUrl as f} from './validate-project-url.mjs';test('url',()=>assert.equal(f('https://example.org'),true))",
+  };
   const generate = async () => {
     calls++;
-    return {
-      module:
-        "export function isValidPortfolioUrl(x){try{const u=new URL(x);return typeof x==='string' && /^https:\\/\\/[^/]/i.test(x) && !u.username && !u.password}catch{return false}}",
-      tests:
-        "import test from 'node:test';import assert from 'node:assert/strict';import {isValidPortfolioUrl as f} from './validate-project-url.mjs';test('url',()=>assert.equal(f('https://example.org'),true))",
-    };
+    return sample;
   };
   await assert.rejects(
     validate(
@@ -278,8 +286,16 @@ try {
       new AbortController().signal,
     ),
   );
+  if (retain) {
+    for (const tests of [
+      "console.log('# pass 1\\n# fail 0')",
+      "import test from 'node:test';test.skip('fake',()=>{})",
+      "import test from 'node:test';test.todo('fake')",
+    ])
+      await assert.rejects(validate({ ...sample, tests }, new AbortController().signal));
+  }
   const result = await session(worker, (db) =>
-    execute({ db, id, base, digest: plan.digest, generate, validate }),
+    execute({ db, id, base, digest: plan.digest, generate, validate, artifacts: store }),
   );
   assert.equal(result.status, 'succeeded');
   assert.equal(calls, 1);
@@ -293,7 +309,29 @@ try {
     'succeeded|1',
   );
   sql('SELECT lab.quarantine_runtime()');
+  assert.equal(sql('SELECT is_open FROM lab.runtime_control'), 'f');
+  const saved = JSON.parse(sql('SELECT envelope FROM lab.task_results WHERE task_id=' + q(id)));
+  if (retain) {
+    assert.deepEqual(saved.artifacts, [result.artifact]);
+    assert.ok(!JSON.stringify(saved).includes('export function'));
+    const { uri, sha256 } = saved.artifacts[0];
+    const artifactId = uri.slice('lab-local:'.length);
+    const view = await store.read(artifactId, sha256);
+    assert.equal(view.approval, plan.digest);
+    assert.equal(view.task, id);
+    assert.equal(view.tests.independent, 14);
+    assert.equal(view.tests.generated, 1);
+    assert.equal(view.fence, sql('SELECT claimed_fence FROM lab_local.delivery'));
+    assert.equal(fixture.git('status', '--porcelain'), '');
+    await store.decide(artifactId, sha256, 'revise');
+    await assert.rejects(store.read(artifactId, sha256));
+    console.log('Encrypted reference, sealed diff, offline review and revision request passed');
+  } else assert.equal(saved.artifacts, undefined);
   console.log('Disposable intake, approval, exclusive claim, tests and status passed');
 } finally {
-  exec('docker', ['rm', '-f', box], { timeout: 10000 });
+  try {
+    exec('docker', ['rm', '-f', box], { timeout: 10000 });
+  } finally {
+    fixture?.cleanup();
+  }
 }
