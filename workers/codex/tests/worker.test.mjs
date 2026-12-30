@@ -24,6 +24,33 @@ const envelope = {
 };
 const snapshot = { envelope, policy: '1' };
 const { digest } = review(id, snapshot, base, expiry);
+test('operator-local review binds the authenticated requester, source and retention grant', () => {
+  const local = {
+    ...snapshot,
+    source: 'operator-local',
+    envelope: {
+      ...envelope,
+      requested_by: 'local:authorized-operator',
+      permissions: [...envelope.permissions, 'artifact:write'],
+    },
+  };
+  const plan = review(id, local, base, expiry);
+  assert.equal(plan.version, 3);
+  assert.equal(plan.source, local.source);
+  assert.ok(plan.retention);
+  assert.notEqual(plan.digest, digest);
+  for (const invalid of [
+    { ...local, source: undefined },
+    { ...local, source: 'untrusted' },
+    { ...local, envelope: { ...local.envelope, requested_by: envelope.requested_by } },
+    { ...local, envelope: { ...local.envelope, permissions: envelope.permissions } },
+    {
+      ...local,
+      envelope: { ...local.envelope, permissions: [...local.envelope.permissions, 'artifact:write'] },
+    },
+  ])
+    assert.throws(() => review(id, invalid, base, expiry));
+});
 test('review binds exact Telegram scope, policy, permissions, base and deadline', () => {
   for (const change of [
     { objective: 'run a command' },

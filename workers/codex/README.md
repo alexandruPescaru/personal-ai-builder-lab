@@ -19,16 +19,50 @@ renewal, generated and independent suites, fenced completion and intake status.
 It uses psql in place of the launcher pg client. It does not test the actual bot,
 Windows prompts, model CLI, live gate, watchdog or role handoff timing.
 
+On Windows run `node workers/codex/integration.mjs --local` for the separate
+operator-local path with a throwaway DPAPI vault. This covers duplicate IDs,
+source mismatch, cancellation after quarantine, transaction rollback, claim,
+review and disabling the policy. Use `--artifacts` for the synthetic Telegram
+retention regression. Neither option changes the deployed Telegram template.
+Run `pwsh -NoProfile -File workers/codex/tests/launcher.ps1` for mocked prompts,
+argument order and cancellation without launching Node.
+
 ## Future supervised run (requires separate authorization)
 
 Keep /code disabled, workers and dispatchers stopped and the runtime quarantined
 until a separately reviewed window with automatic quarantine. Back up the DB.
-Review workers/codex/local-bridge.sql and install once as lab_owner after
+Review workers/codex/local-bridge.sql and install or upgrade as lab_owner after
 migration 001 and grants only with database change approval. It needs schema
 creation rights. The added schema has its own grants outside the existing lab
 privilege checker. Verify only the operator can preview/approve and only the
 coding worker can claim. Review the trigger on lab.tasks and test recovery
 before rollout. The launcher cannot open or quarantine the runtime.
+
+### Optional local intake
+
+Only upgrade a known, owner-controlled B.4 schema after verifying its grants,
+delivery table and trigger. Drain queued and running tasks first. Installation
+preserves delivery history and leaves a new local policy absent. Separately
+authorize the owner-only call `SELECT lab_local.configure_intake(true)` under
+quarantine. Include the exact returned policy version and rules in the reviewed
+runtime manifest, ordered by bot_ref and task_type. The operator-local coding
+entry sorts before telegram-primary. Never loosen the manifest comparison.
+
+Use the reviewed merge SHA for every launcher mode. HEAD and the local origin
+integration ref must match it and workers/codex must be clean. The Node CLI now
+expects that SHA immediately after the UUID. Retire wrappers pinned to an old
+commit, Telegram source or an empty delivery table. Rehearse new watchdog
+bindings before authorizing any role. Never pass both role URLs to one process.
+
+With only the operator active, generate one UUIDv4 and retain it before Submit.
+Submit builds a fixed approval-required task in PostgreSQL. It creates no
+Telegram update and grants no model execution. A duplicate returns created=false.
+After a lost response check the existing UUID. Never retry with a new UUID.
+Quarantine after submission. During the next operator window verify v3,
+operator-local, local:authorized-operator, artifact:write and the full digest.
+Telegram v1/v2 reviews keep their prior shape. The same operator login is trusted
+for creation and approval. Human confirmation and watchdogs remain external
+controls. Cancel an abandoned submission by UUID under separate authorization.
 
 Use a trusted Windows host, native codex.exe, Git, local Docker and a reviewed
 checkout. Independently verify the local origin/project-orchestrator-dev SHA
@@ -61,9 +95,11 @@ from the local secret store. Never paste them into command lines or logs.
 Example syntax from workers/codex with reviewed values in PowerShell variables
 
 ```powershell
-.\Invoke-LabCodingTask.ps1 -Mode Preview -TaskId $id
-.\Invoke-LabCodingTask.ps1 -Mode Approve -TaskId $id -Digest $digest -Expiry $expiry
-.\Invoke-LabCodingTask.ps1 -Mode Execute -TaskId $id -Digest $digest
+# Submit only for a new local task. Run subsequent modes in their authorized windows.
+.\Invoke-LabCodingTask.ps1 -Mode Submit -TaskId $id -ReviewedBase $sha
+.\Invoke-LabCodingTask.ps1 -Mode Preview -TaskId $id -ReviewedBase $sha
+.\Invoke-LabCodingTask.ps1 -Mode Approve -TaskId $id -ReviewedBase $sha -Digest $digest -Expiry $expiry
+.\Invoke-LabCodingTask.ps1 -Mode Execute -TaskId $id -ReviewedBase $sha -Digest $digest
 ```
 
 Execution uses a 60-second lease renewed every 15 seconds, a 180-second local
@@ -77,6 +113,12 @@ The default B.4 path persists a fixed summary and duration and discards the patc
 See [B.5 artifact review](ARTIFACTS.md) for the separately approved retention path.
 
 ## Stop and rollback
+
+For local intake, cancel or finish outstanding tasks, re-establish quarantine
+and have the owner call `SELECT lab_local.configure_intake(false)` under change
+control. Verify disabled status and update the reviewed manifest with the new
+version, retaining the disabled row. Preserve source events and delivery records.
+Disabling intake does not delete artifacts. Follow the artifact expiry runbook.
 
 On mismatch, timeout or lost connectivity, stop the launcher, quarantine,
 disable logins and inspect the task, fence, local receipt and outbox. Verify

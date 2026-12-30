@@ -32,6 +32,8 @@ export function check(ok) {
 
 export function review(id, snapshot, base, expiry) {
   const { envelope: e, policy } = snapshot;
+  const local = snapshot.source === 'operator-local';
+  check(local || snapshot.source === undefined);
   check(uuid.test(id) && uuid.test(e.correlation_id) && /^[1-9]\d*$/.test(policy));
   check(/^[0-9a-f]{40}$/.test(base) && Number.isSafeInteger(expiry));
   const envelope = {
@@ -39,7 +41,7 @@ export function review(id, snapshot, base, expiry) {
     task_id: id,
     correlation_id: e.correlation_id,
     created_at: new Date(e.created_at).toISOString(),
-    requested_by: 'telegram:authorized-operator',
+    requested_by: local ? 'local:authorized-operator' : 'telegram:authorized-operator',
     task_type: 'coding',
     objective,
     context: scope,
@@ -50,12 +52,24 @@ export function review(id, snapshot, base, expiry) {
     approval: { required_before_execution: true },
   };
   const retain = e.permissions?.includes('artifact:write');
+  if (local) check(retain);
   if (retain) envelope.permissions.push('artifact:write');
   check(isDeepStrictEqual(envelope, e));
   const plan = { version: retain ? 2 : 1, envelope, policy, base, expiry, limits };
+  if (local) {
+    plan.version = 3;
+    plan.source = snapshot.source;
+  }
   if (retain) plan.retention = retention;
   const digest = createHash('sha256').update(JSON.stringify(plan)).digest('hex');
   return { ...plan, digest };
+}
+
+export async function submit(db, id) {
+  check(uuid.test(id));
+  const result = await db.query('SELECT lab_local.submit($1) AS created', [id]);
+  check(typeof result.rows[0].created === 'boolean');
+  return { id, created: result.rows[0].created };
 }
 
 export async function operator(db, id, base, approval) {
