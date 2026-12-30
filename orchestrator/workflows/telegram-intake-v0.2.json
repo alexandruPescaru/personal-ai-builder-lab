@@ -14,15 +14,7 @@
         0,
         80
       ],
-      "id": "9a2874da-5687-4817-9ef1-db185a70eb1f",
-      "name": "Telegram Trigger",
-      "webhookId": "68e87686-48a0-461d-84c5-f7f44ddc8152",
-      "credentials": {
-        "telegramApi": {
-          "id": "laRN3vPnJRDEAx0A",
-          "name": "Telegram account"
-        }
-      }
+      "name": "Telegram Trigger"
     },
     {
       "parameters": {
@@ -30,34 +22,14 @@
           "options": {
             "caseSensitive": true,
             "leftValue": "",
-            "typeValidation": "loose",
+            "typeValidation": "strict",
             "version": 4
           },
           "conditions": [
             {
               "id": "cd738539-0caf-4243-b335-b5062727564d",
-              "leftValue": "={{ String($json.message.chat.id) }}",
-              "rightValue": "8924641093",
-              "operator": {
-                "type": "string",
-                "operation": "equals",
-                "name": "filter.operator.equals"
-              }
-            },
-            {
-              "id": "45779a85-e4f7-4a1a-9c40-9d1646222941",
-              "leftValue": "={{ String($json.message.from.id) }}",
-              "rightValue": "8924641093",
-              "operator": {
-                "type": "string",
-                "operation": "equals",
-                "name": "filter.operator.equals"
-              }
-            },
-            {
-              "id": "bdcf25dd-d091-42e2-8c31-f6f8635ac04e",
-              "leftValue": "={{ $json.message.chat.type }}",
-              "rightValue": "private",
+              "leftValue": "={{ String(Number.isSafeInteger($json.update_id) && $json.update_id >= 0 && $json.message?.chat?.type === 'private' && $json.message?.from?.is_bot === false && Number.isSafeInteger($json.message.from.id) && $json.message.from.id > 0 && String($json.message.from.id) === $env.TELEGRAM_OPERATOR_USER_ID && Number.isSafeInteger($json.message.chat.id) && $json.message.chat.id > 0 && String($json.message.chat.id) === $env.TELEGRAM_OPERATOR_CHAT_ID && typeof $json.message.text === 'string' && $json.message.text.trim().length > 0) }}",
+              "rightValue": "true",
               "operator": {
                 "type": "string",
                 "operation": "equals",
@@ -67,7 +39,7 @@
           ],
           "combinator": "and"
         },
-        "looseTypeValidation": true,
+        "looseTypeValidation": false,
         "options": {}
       },
       "type": "n8n-nodes-base.if",
@@ -76,7 +48,6 @@
         224,
         80
       ],
-      "id": "f38cc5cf-9adf-40b2-a1e9-06695d42b214",
       "name": "Authorize sender"
     },
     {
@@ -93,8 +64,8 @@
                 },
                 "conditions": [
                   {
-                    "leftValue": "={{ ($json.message.text || '').trim().split(/\\s+/)[0].split('@')[0].toLowerCase() }}",
-                    "rightValue": "=/start",
+                    "leftValue": "={{ $json.message.text.trim().split(/\\s+/)[0].toLowerCase() }}",
+                    "rightValue": "/start",
                     "operator": {
                       "type": "string",
                       "operation": "equals"
@@ -117,7 +88,7 @@
                 "conditions": [
                   {
                     "id": "3132feb0-ef9a-41a3-ac56-5d056c06d299",
-                    "leftValue": "={{ ($json.message.text || '').trim().split(/\\s+/)[0].split('@')[0].toLowerCase() }}",
+                    "leftValue": "={{ $json.message.text.trim().split(/\\s+/)[0].toLowerCase() }}",
                     "rightValue": "/help",
                     "operator": {
                       "type": "string",
@@ -140,7 +111,7 @@
                 "conditions": [
                   {
                     "id": "caa8875f-bc82-454f-8824-2450a5ee1372",
-                    "leftValue": "={{ ($json.message.text || '').trim().split(/\\s+/)[0].split('@')[0].toLowerCase() }}",
+                    "leftValue": "={{ $json.message.text.trim().split(/\\s+/)[0].toLowerCase() }}",
                     "rightValue": "/new",
                     "operator": {
                       "type": "string",
@@ -163,7 +134,7 @@
                 "conditions": [
                   {
                     "id": "83d629a9-ac8a-46a7-a2c2-13c68db3a77d",
-                    "leftValue": "={{ ($json.message.text || '').trim().split(/\\s+/)[0].split('@')[0].toLowerCase() }}",
+                    "leftValue": "={{ $json.message.text.trim().split(/\\s+/)[0].toLowerCase() }}",
                     "rightValue": "/status",
                     "operator": {
                       "type": "string",
@@ -186,7 +157,7 @@
                 "conditions": [
                   {
                     "id": "46b01af5-25ad-4773-9a8c-68b624deef07",
-                    "leftValue": "={{ ($json.message.text || '').trim().split(/\\s+/)[0].split('@')[0].toLowerCase() }}",
+                    "leftValue": "={{ $json.message.text.trim().split(/\\s+/)[0].toLowerCase() }}",
                     "rightValue": "/cancel",
                     "operator": {
                       "type": "string",
@@ -209,7 +180,7 @@
                 "conditions": [
                   {
                     "id": "b7e5a1a0-4b9e-4e8f-a001-000000000005",
-                    "leftValue": "={{ ($json.message.text || '').trim().split(/\\s+/)[0].split('@')[0].toLowerCase() }}",
+                    "leftValue": "={{ $env.TELEGRAM_ENABLE_CODE === 'true' ? $json.message.text.trim().split(/\\s+/)[0].toLowerCase() : '' }}",
                     "rightValue": "/code",
                     "operator": {
                       "type": "string",
@@ -235,62 +206,61 @@
         448,
         -112
       ],
-      "id": "338d91ed-48ef-4c81-8164-5c0cdcf1151f",
       "name": "Parse command",
       "alwaysOutputData": false
     },
     {
       "parameters": {
-        "method": "POST",
-        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={\n  \"chat_id\": \"{{ $('Telegram Trigger').item.json.message.chat.id }}\",\n  \"text\": \"AI Builder Lab is online.\\n\\nSend /help to see available commands.\"\n}",
-        "options": {}
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Telegram Trigger').item.json.message.chat.id }}",
+        "text": "AI Builder Lab is online.\n\nSend /help to see available commands.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
       },
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
       "position": [
         832,
         -528
       ],
-      "id": "50b5eec4-0a48-42b1-92d0-78c53bc4bf25",
       "name": "Send Telegram response /start"
     },
     {
       "parameters": {
-        "method": "POST",
-        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={\n  \"chat_id\": \"{{ $('Telegram Trigger').item.json.message.chat.id }}\",\n  \"text\": \"AI Builder Lab commands:\\n\\n/start — Check bot status\\n/help — Show available commands\\n/new <objective> — Create a research task\\n/code <objective> — Request a Codex coding task (operator approval required)\\n/status <task-id> — Check task status\\n/cancel <task-id> — Cancel a task\\n\\nTasks wait for operator assignment and approval before execution.\"\n}",
-        "options": {}
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Telegram Trigger').item.json.message.chat.id }}",
+        "text": "AI Builder Lab commands:\n/start - Check bot status\n/help - Show commands\n/new objective - Request research\n/status task-id - Check task status\n/code objective - Request coding only when enabled\n\nExecution requires operator assignment and approval. Cancellation is unavailable.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
       },
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
       "position": [
         832,
         -336
       ],
-      "id": "3abd32dc-5925-4b70-aa23-59ab099d38b8",
       "name": "Send Telegram response /help"
     },
     {
       "parameters": {
-        "method": "POST",
-        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ { chat_id: $('Telegram Trigger').item.json.message.chat.id, text: $json.created ? ('Task accepted.\\n\\nTask ID: ' + $json.task_id + '\\nStatus: accepted.\\n\\nThe task is stored in PostgreSQL. It has not been dispatched. It is waiting for operator profile assignment and policy approval.') : ('This Telegram update was already processed.\\n\\nExisting task ID: ' + $json.task_id + '\\nNo duplicate task was created.') } }}",
-        "options": {}
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Telegram Trigger').item.json.message.chat.id }}",
+        "text": "={{ $json.created ? ('Task accepted.\\n\\nTask ID: ' + $json.task_id + '\\nStatus: accepted.\\n\\nThe task is stored in PostgreSQL. It has not been dispatched. It is waiting for operator profile assignment and policy approval.') : ('This Telegram update was already processed.\\n\\nExisting task ID: ' + $json.task_id + '\\nNo duplicate task was created.') }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
       },
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
       "position": [
         1536,
         -240
       ],
-      "id": "4a373033-e774-48b2-868c-542269ac636c",
       "name": "Send Telegram response /new"
     },
     {
@@ -304,7 +274,6 @@
         656,
         32
       ],
-      "id": "b7e5a1a0-4b9e-4e8f-a001-000000000005",
       "name": "Validate /status command"
     },
     {
@@ -339,7 +308,6 @@
         864,
         32
       ],
-      "id": "b7e5a1a0-4b9e-4e8f-a001-000000000007",
       "name": "Valid /status task ID?"
     },
     {
@@ -356,7 +324,6 @@
         1088,
         -16
       ],
-      "id": "b7e5a1a0-4b9e-4e8f-a001-000000000008",
       "name": "Get task status from PostgreSQL"
     },
     {
@@ -370,103 +337,84 @@
         1312,
         -16
       ],
-      "id": "b7e5a1a0-4b9e-4e8f-a001-000000000009",
       "name": "Format task status response"
     },
     {
       "parameters": {
-        "method": "POST",
-        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ { chat_id: $('Telegram Trigger').item.json.message.chat.id, text: $json.response_text } }}",
-        "options": {}
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Telegram Trigger').item.json.message.chat.id }}",
+        "text": "={{ $json.response_text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
       },
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
       "position": [
         832,
         32
       ],
-      "id": "e8495c65-b764-4391-a398-f4f3e3a7cad3",
       "name": "Send Telegram response /status"
     },
     {
       "parameters": {
-        "method": "POST",
-        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ { chat_id: $('Telegram Trigger').item.json.message.chat.id, text: 'Usage: /status <task-id>\\n\\nProvide a valid task UUID.' } }}",
-        "options": {}
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Telegram Trigger').item.json.message.chat.id }}",
+        "text": "={{ 'Usage: /status <task-id>\\n\\nProvide a valid task UUID.' }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
       },
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
       "position": [
         1088,
         80
       ],
-      "id": "b7e5a1a0-4b9e-4e8f-a001-00000000000a",
       "name": "Send Telegram response /status invalid"
     },
     {
       "parameters": {
-        "method": "POST",
-        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={\n  \"chat_id\": \"{{ $('Telegram Trigger').item.json.message.chat.id }}\",\n  \"text\": \"Task cancellation is not available yet.\\n\\nNo task has been cancelled.\"\n}",
-        "options": {}
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Telegram Trigger').item.json.message.chat.id }}",
+        "text": "Task cancellation is not available yet.\n\nNo task has been cancelled.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
       },
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
       "position": [
         832,
         208
       ],
-      "id": "acea5a8a-9268-432b-b939-557c7944e598",
       "name": "Send Telegram response /cancel"
     },
     {
       "parameters": {
-        "method": "POST",
-        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={\n  \"chat_id\": \"{{ $('Telegram Trigger').item.json.message.chat.id }}\",\n  \"text\": \"Unknown command.\\n\\nSend /help to see available commands.\"\n}",
-        "options": {}
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Telegram Trigger').item.json.message.chat.id }}",
+        "text": "Unknown command.\n\nSend /help to see available commands.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
       },
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
       "position": [
         832,
         384
       ],
-      "id": "1371d14d-a49b-4a45-90be-50f95bb16738",
       "name": "Send Telegram response /fallback"
     },
     {
       "parameters": {
-        "method": "POST",
-        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={\n  \"chat_id\": \"{{ $json.message.chat.id }}\",\n  \"text\": \"Access denied. This bot is restricted to its authorized operator.\"\n}",
-        "options": {}
-      },
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
-      "position": [
-        448,
-        240
-      ],
-      "id": "43341a90-34f5-4fee-b0e6-cf07b0e4aa3c",
-      "name": "Send Telegram response /access_denied"
-    },
-    {
-      "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const update = $input.item.json;\nconst message = update.message;\nconst text = typeof message?.text === 'string' ? message.text : '';\nconst trimmed = text.trim();\nconst commandToken = trimmed.split(/\\s/, 1)[0] ?? '';\nconst command = commandToken.split('@')[0].toLowerCase();\nconst objective = trimmed.slice(commandToken.length).trim();\nconst updateId = update.update_id;\n\nconst valid =\n  ['/new', '/code'].includes(command) &&\n  Number.isSafeInteger(updateId) &&\n  updateId >= 0 &&\n  objective.length >= 1 &&\n  objective.length <= 12000;\n\nreturn {\n  json: {\n    valid,\n    update_id: updateId,\n    objective,\n    task_type: command === '/code' ? 'coding' : 'research',\n  },\n};"
+        "jsCode": "const update = $input.item.json;\nconst message = update.message;\nconst text = typeof message?.text === 'string' ? message.text : '';\nconst trimmed = text.trim();\nconst commandToken = trimmed.split(/\\s/, 1)[0] ?? '';\nconst command = commandToken.toLowerCase();\nconst objective = trimmed.slice(commandToken.length).trim();\nconst updateId = update.update_id;\n\nconst valid =\n  ['/new', '/code'].includes(command) &&\n  Number.isSafeInteger(updateId) &&\n  updateId >= 0 &&\n  objective.length >= 1 &&\n  objective.length <= 12000;\n\nreturn {\n  json: {\n    valid,\n    update_id: updateId,\n    objective,\n    task_type: command === '/code' ? 'coding' : 'research',\n  },\n};"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -474,7 +422,6 @@
         656,
         -144
       ],
-      "id": "b7e5a1a0-4b9e-4e8f-a001-000000000001",
       "name": "Validate /new command"
     },
     {
@@ -509,7 +456,6 @@
         864,
         -144
       ],
-      "id": "b7e5a1a0-4b9e-4e8f-a001-000000000002",
       "name": "Valid /new objective?"
     },
     {
@@ -526,31 +472,30 @@
         1312,
         -240
       ],
-      "id": "b7e5a1a0-4b9e-4e8f-a001-000000000003",
       "name": "Create task in PostgreSQL"
     },
     {
       "parameters": {
-        "method": "POST",
-        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ { chat_id: $('Telegram Trigger').item.json.message.chat.id, text: 'Usage: /new <objective> or /code <objective>\\n\\nProvide a non-empty task objective.' } }}",
-        "options": {}
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Telegram Trigger').item.json.message.chat.id }}",
+        "text": "Provide a non-empty objective after /new or /code (when enabled).",
+        "additionalFields": {
+          "appendAttribution": false
+        }
       },
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
       "position": [
         1088,
         -48
       ],
-      "id": "b7e5a1a0-4b9e-4e8f-a001-000000000004",
       "name": "Send Telegram response /new invalid"
     },
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const input = $input.item.json;\nconst objective = input.objective;\nconst taskType = input.task_type ?? 'research';\nconst isCoding = taskType === 'coding';\nconst updateId = input.update_id;\n\nif (!Number.isSafeInteger(updateId) || updateId < 0) {\n  throw new Error('Invalid Telegram update_id.');\n}\nif (typeof objective !== 'string' || objective.length < 1 || objective.length > 12000) {\n  throw new Error('Objective must contain between 1 and 12000 characters.');\n}\n\nconst schema = {\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"$id\": \"https://personal-ai-builder-lab.local/contracts/task-envelope.schema.json\",\n  \"title\": \"AI Builder Lab task envelope\",\n  \"description\": \"Transport contract for a bounded agent task. Secrets and bearer tokens must never be included.\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"schema_version\",\n    \"task_id\",\n    \"created_at\",\n    \"requested_by\",\n    \"task_type\",\n    \"objective\",\n    \"execution_mode\",\n    \"timeout_seconds\",\n    \"permissions\"\n  ],\n  \"properties\": {\n    \"schema_version\": {\n      \"type\": \"string\",\n      \"const\": \"1.0\"\n    },\n    \"task_id\": {\n      \"type\": \"string\",\n      \"format\": \"uuid\"\n    },\n    \"correlation_id\": {\n      \"type\": \"string\",\n      \"format\": \"uuid\"\n    },\n    \"created_at\": {\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"requested_by\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 128\n    },\n    \"task_type\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"research\",\n        \"product\",\n        \"validation\",\n        \"architecture\",\n        \"coding\",\n        \"qa\",\n        \"evaluation\"\n      ]\n    },\n    \"objective\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 12000\n    },\n    \"context\": {\n      \"type\": \"object\",\n      \"additionalProperties\": false,\n      \"properties\": {\n        \"project_id\": {\n          \"type\": \"string\",\n          \"maxLength\": 128\n        },\n        \"repository\": {\n          \"type\": \"string\",\n          \"pattern\": \"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$\"\n        },\n        \"base_branch\": {\n          \"type\": \"string\",\n          \"maxLength\": 128\n        },\n        \"issue_number\": {\n          \"type\": \"integer\",\n          \"minimum\": 1\n        },\n        \"input_artifacts\": {\n          \"type\": \"array\",\n          \"maxItems\": 50,\n          \"items\": {\n            \"type\": \"string\",\n            \"maxLength\": 1024\n          }\n        }\n      }\n    },\n    \"execution_mode\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"interactive\",\n        \"autonomous\"\n      ]\n    },\n    \"worker_profile\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"light\",\n        \"standard\",\n        \"coding\"\n      ]\n    },\n    \"timeout_seconds\": {\n      \"type\": \"integer\",\n      \"minimum\": 30,\n      \"maximum\": 7200\n    },\n    \"permissions\": {\n      \"type\": \"array\",\n      \"uniqueItems\": true,\n      \"maxItems\": 20,\n      \"items\": {\n        \"type\": \"string\",\n        \"enum\": [\n          \"repo:read\",\n          \"repo:branch-write\",\n          \"repo:pull-request\",\n          \"artifact:read\",\n          \"artifact:write\",\n          \"web:research\",\n          \"model:inference\"\n        ]\n      }\n    },\n    \"constraints\": {\n      \"type\": \"array\",\n      \"maxItems\": 100,\n      \"items\": {\n        \"type\": \"string\",\n        \"maxLength\": 2000\n      }\n    },\n    \"approval\": {\n      \"type\": \"object\",\n      \"additionalProperties\": false,\n      \"properties\": {\n        \"required_before_execution\": {\n          \"type\": \"boolean\"\n        },\n        \"required_before_merge\": {\n          \"type\": \"boolean\"\n        },\n        \"required_before_deployment\": {\n          \"type\": \"boolean\"\n        }\n      }\n    },\n    \"callback\": {\n      \"type\": \"object\",\n      \"additionalProperties\": false,\n      \"properties\": {\n        \"channel\": {\n          \"type\": \"string\",\n          \"enum\": [\n            \"telegram\",\n            \"github\",\n            \"none\"\n          ]\n        },\n        \"recipient_ref\": {\n          \"type\": \"string\",\n          \"maxLength\": 256\n        }\n      }\n    }\n  }\n};\n\nfunction uuidV4() {\n  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {\n    const r = Math.floor(Math.random() * 16);\n    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);\n  });\n}\n\nconst envelope = {\n  schema_version: '1.0',\n  task_id: uuidV4(),\n  correlation_id: uuidV4(),\n  created_at: new Date().toISOString(),\n  requested_by: 'telegram:authorized-operator',\n  task_type: taskType,\n  objective,\n  ...(isCoding ? {\n    context: { project_id: 'personal-ai-builder-lab', repository: 'alexandruPescaru/personal-ai-builder-lab', base_branch: 'project-orchestrator-dev' },\n    worker_profile: 'coding'\n  } : {}),\n  execution_mode: isCoding ? 'autonomous' : 'interactive',\n  timeout_seconds: isCoding ? 1800 : 900,\n  permissions: isCoding ? ['repo:read', 'repo:branch-write', 'model:inference'] : ['web:research', 'model:inference'],\n  approval: {\n    required_before_execution: true\n  }\n};\n\nfunction typeMatches(value, type) {\n  if (type === 'object') return value !== null && typeof value === 'object' && !Array.isArray(value);\n  if (type === 'array') return Array.isArray(value);\n  if (type === 'integer') return Number.isInteger(value);\n  if (type === 'number') return typeof value === 'number' && Number.isFinite(value);\n  if (type === 'string') return typeof value === 'string';\n  if (type === 'boolean') return typeof value === 'boolean';\n  if (type === 'null') return value === null;\n  return true;\n}\n\nfunction validate(value, rule, path, errors) {\n  if (rule.type && !typeMatches(value, rule.type)) {\n    errors.push(path + ': expected ' + rule.type);\n    return;\n  }\n\n  if (Object.prototype.hasOwnProperty.call(rule, 'const') && value !== rule.const) {\n    errors.push(path + ': value does not match const');\n  }\n  if (rule.enum && !rule.enum.includes(value)) {\n    errors.push(path + ': value is not in the allowed enum');\n  }\n\n  if (typeof value === 'string') {\n    if (rule.minLength !== undefined && value.length < rule.minLength) errors.push(path + ': below minLength');\n    if (rule.maxLength !== undefined && value.length > rule.maxLength) errors.push(path + ': exceeds maxLength');\n    if (rule.pattern && !(new RegExp(rule.pattern)).test(value)) errors.push(path + ': pattern mismatch');\n    if (rule.format === 'uuid' && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) {\n      errors.push(path + ': invalid UUID');\n    }\n    if (rule.format === 'date-time' && (!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})$/.test(value) || Number.isNaN(Date.parse(value)))) {\n      errors.push(path + ': invalid date-time');\n    }\n  }\n\n  if (typeof value === 'number') {\n    if (rule.minimum !== undefined && value < rule.minimum) errors.push(path + ': below minimum');\n    if (rule.maximum !== undefined && value > rule.maximum) errors.push(path + ': exceeds maximum');\n  }\n\n  if (Array.isArray(value)) {\n    if (rule.maxItems !== undefined && value.length > rule.maxItems) errors.push(path + ': exceeds maxItems');\n    if (rule.uniqueItems) {\n      const serialized = value.map(item => JSON.stringify(item));\n      if (new Set(serialized).size !== serialized.length) errors.push(path + ': duplicate array items');\n    }\n    if (rule.items) value.forEach((item, index) => validate(item, rule.items, path + '[' + index + ']', errors));\n  }\n\n  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {\n    if (rule.required) {\n      for (const key of rule.required) {\n        if (!Object.prototype.hasOwnProperty.call(value, key)) errors.push(path + '.' + key + ': required property missing');\n      }\n    }\n    if (rule.additionalProperties === false && rule.properties) {\n      for (const key of Object.keys(value)) {\n        if (!Object.prototype.hasOwnProperty.call(rule.properties, key)) errors.push(path + '.' + key + ': additional property not allowed');\n      }\n    }\n    if (rule.properties) {\n      for (const [key, childRule] of Object.entries(rule.properties)) {\n        if (Object.prototype.hasOwnProperty.call(value, key)) validate(value[key], childRule, path + '.' + key, errors);\n      }\n    }\n  }\n}\n\nconst errors = [];\nvalidate(envelope, schema, '$', errors);\nif (errors.length) {\n  throw new Error('Task envelope does not satisfy contracts/task-envelope.schema.json: ' + errors.join('; '));\n}\n\nreturn {\n  json: {\n    update_id: updateId,\n    envelope\n  }\n};"
+        "jsCode": "const input = $input.item.json;\nconst objective = input.objective;\nconst taskType = input.task_type ?? 'research';\nif (!['research', 'coding'].includes(taskType)) throw new Error('Unsupported task type.');\nconst isCoding = taskType === 'coding';\nconst updateId = input.update_id;\n\nif (!Number.isSafeInteger(updateId) || updateId < 0) {\n  throw new Error('Invalid Telegram update_id.');\n}\nif (typeof objective !== 'string' || objective.length < 1 || objective.length > 12000) {\n  throw new Error('Objective must contain between 1 and 12000 characters.');\n}\n\nconst schema = {\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"$id\": \"https://personal-ai-builder-lab.local/contracts/task-envelope.schema.json\",\n  \"title\": \"AI Builder Lab task envelope\",\n  \"description\": \"Transport contract for a bounded agent task. Secrets and bearer tokens must never be included.\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"schema_version\",\n    \"task_id\",\n    \"created_at\",\n    \"requested_by\",\n    \"task_type\",\n    \"objective\",\n    \"execution_mode\",\n    \"timeout_seconds\",\n    \"permissions\"\n  ],\n  \"properties\": {\n    \"schema_version\": {\n      \"type\": \"string\",\n      \"const\": \"1.0\"\n    },\n    \"task_id\": {\n      \"type\": \"string\",\n      \"format\": \"uuid\"\n    },\n    \"correlation_id\": {\n      \"type\": \"string\",\n      \"format\": \"uuid\"\n    },\n    \"created_at\": {\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"requested_by\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 128\n    },\n    \"task_type\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"research\",\n        \"product\",\n        \"validation\",\n        \"architecture\",\n        \"coding\",\n        \"qa\",\n        \"evaluation\"\n      ]\n    },\n    \"objective\": {\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 12000\n    },\n    \"context\": {\n      \"type\": \"object\",\n      \"additionalProperties\": false,\n      \"properties\": {\n        \"project_id\": {\n          \"type\": \"string\",\n          \"maxLength\": 128\n        },\n        \"repository\": {\n          \"type\": \"string\",\n          \"pattern\": \"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$\"\n        },\n        \"base_branch\": {\n          \"type\": \"string\",\n          \"maxLength\": 128\n        },\n        \"issue_number\": {\n          \"type\": \"integer\",\n          \"minimum\": 1\n        },\n        \"input_artifacts\": {\n          \"type\": \"array\",\n          \"maxItems\": 50,\n          \"items\": {\n            \"type\": \"string\",\n            \"maxLength\": 1024\n          }\n        }\n      }\n    },\n    \"execution_mode\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"interactive\",\n        \"autonomous\"\n      ]\n    },\n    \"worker_profile\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"light\",\n        \"standard\",\n        \"coding\"\n      ]\n    },\n    \"timeout_seconds\": {\n      \"type\": \"integer\",\n      \"minimum\": 30,\n      \"maximum\": 7200\n    },\n    \"permissions\": {\n      \"type\": \"array\",\n      \"uniqueItems\": true,\n      \"maxItems\": 20,\n      \"items\": {\n        \"type\": \"string\",\n        \"enum\": [\n          \"repo:read\",\n          \"repo:branch-write\",\n          \"repo:pull-request\",\n          \"artifact:read\",\n          \"artifact:write\",\n          \"web:research\",\n          \"model:inference\"\n        ]\n      }\n    },\n    \"constraints\": {\n      \"type\": \"array\",\n      \"maxItems\": 100,\n      \"items\": {\n        \"type\": \"string\",\n        \"maxLength\": 2000\n      }\n    },\n    \"approval\": {\n      \"type\": \"object\",\n      \"additionalProperties\": false,\n      \"properties\": {\n        \"required_before_execution\": {\n          \"type\": \"boolean\"\n        },\n        \"required_before_merge\": {\n          \"type\": \"boolean\"\n        },\n        \"required_before_deployment\": {\n          \"type\": \"boolean\"\n        }\n      }\n    },\n    \"callback\": {\n      \"type\": \"object\",\n      \"additionalProperties\": false,\n      \"properties\": {\n        \"channel\": {\n          \"type\": \"string\",\n          \"enum\": [\n            \"telegram\",\n            \"github\",\n            \"none\"\n          ]\n        },\n        \"recipient_ref\": {\n          \"type\": \"string\",\n          \"maxLength\": 256\n        }\n      }\n    }\n  }\n};\n\nfunction uuidV4() {\n  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {\n    const r = Math.floor(Math.random() * 16);\n    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);\n  });\n}\n\nconst envelope = {\n  schema_version: '1.0',\n  task_id: uuidV4(),\n  correlation_id: uuidV4(),\n  created_at: new Date().toISOString(),\n  requested_by: 'telegram:authorized-operator',\n  task_type: taskType,\n  objective,\n  ...(isCoding ? {\n    context: { project_id: 'personal-ai-builder-lab', repository: 'alexandruPescaru/personal-ai-builder-lab', base_branch: 'project-orchestrator-dev' },\n    worker_profile: 'coding'\n  } : {}),\n  execution_mode: isCoding ? 'autonomous' : 'interactive',\n  timeout_seconds: isCoding ? 1800 : 900,\n  permissions: isCoding ? ['repo:read', 'repo:branch-write', 'model:inference'] : ['web:research', 'model:inference'],\n  approval: {\n    required_before_execution: true\n  }\n};\n\nfunction typeMatches(value, type) {\n  if (type === 'object') return value !== null && typeof value === 'object' && !Array.isArray(value);\n  if (type === 'array') return Array.isArray(value);\n  if (type === 'integer') return Number.isInteger(value);\n  if (type === 'number') return typeof value === 'number' && Number.isFinite(value);\n  if (type === 'string') return typeof value === 'string';\n  if (type === 'boolean') return typeof value === 'boolean';\n  if (type === 'null') return value === null;\n  return true;\n}\n\nfunction validate(value, rule, path, errors) {\n  if (rule.type && !typeMatches(value, rule.type)) {\n    errors.push(path + ': expected ' + rule.type);\n    return;\n  }\n\n  if (Object.prototype.hasOwnProperty.call(rule, 'const') && value !== rule.const) {\n    errors.push(path + ': value does not match const');\n  }\n  if (rule.enum && !rule.enum.includes(value)) {\n    errors.push(path + ': value is not in the allowed enum');\n  }\n\n  if (typeof value === 'string') {\n    if (rule.minLength !== undefined && value.length < rule.minLength) errors.push(path + ': below minLength');\n    if (rule.maxLength !== undefined && value.length > rule.maxLength) errors.push(path + ': exceeds maxLength');\n    if (rule.pattern && !(new RegExp(rule.pattern)).test(value)) errors.push(path + ': pattern mismatch');\n    if (rule.format === 'uuid' && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) {\n      errors.push(path + ': invalid UUID');\n    }\n    if (rule.format === 'date-time' && (!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})$/.test(value) || Number.isNaN(Date.parse(value)))) {\n      errors.push(path + ': invalid date-time');\n    }\n  }\n\n  if (typeof value === 'number') {\n    if (rule.minimum !== undefined && value < rule.minimum) errors.push(path + ': below minimum');\n    if (rule.maximum !== undefined && value > rule.maximum) errors.push(path + ': exceeds maximum');\n  }\n\n  if (Array.isArray(value)) {\n    if (rule.maxItems !== undefined && value.length > rule.maxItems) errors.push(path + ': exceeds maxItems');\n    if (rule.uniqueItems) {\n      const serialized = value.map(item => JSON.stringify(item));\n      if (new Set(serialized).size !== serialized.length) errors.push(path + ': duplicate array items');\n    }\n    if (rule.items) value.forEach((item, index) => validate(item, rule.items, path + '[' + index + ']', errors));\n  }\n\n  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {\n    if (rule.required) {\n      for (const key of rule.required) {\n        if (!Object.prototype.hasOwnProperty.call(value, key)) errors.push(path + '.' + key + ': required property missing');\n      }\n    }\n    if (rule.additionalProperties === false && rule.properties) {\n      for (const key of Object.keys(value)) {\n        if (!Object.prototype.hasOwnProperty.call(rule.properties, key)) errors.push(path + '.' + key + ': additional property not allowed');\n      }\n    }\n    if (rule.properties) {\n      for (const [key, childRule] of Object.entries(rule.properties)) {\n        if (Object.prototype.hasOwnProperty.call(value, key)) validate(value[key], childRule, path + '.' + key, errors);\n      }\n    }\n  }\n}\n\nconst errors = [];\nvalidate(envelope, schema, '$', errors);\nif (errors.length) {\n  throw new Error('Task envelope does not satisfy contracts/task-envelope.schema.json: ' + errors.join('; '));\n}\n\nreturn {\n  json: {\n    update_id: updateId,\n    envelope\n  }\n};"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -558,11 +503,9 @@
         1088,
         -240
       ],
-      "id": "c1bde8a1-88de-4d7e-91f7-1c4d2a3b5e60",
       "name": "Build and validate task envelope"
     }
   ],
-  "pinData": {},
   "connections": {
     "Telegram Trigger": {
       "main": [
@@ -584,13 +527,7 @@
             "index": 0
           }
         ],
-        [
-          {
-            "node": "Send Telegram response /access_denied",
-            "type": "main",
-            "index": 0
-          }
-        ]
+        []
       ]
     },
     "Parse command": {
@@ -758,13 +695,5 @@
   "settings": {
     "executionOrder": "v1",
     "binaryMode": "separate"
-  },
-  "versionId": "f274ee19-8100-4297-a18a-10ff97387982",
-  "meta": {
-    "templateCredsSetupCompleted": true,
-    "instanceId": "ffc19a30094ccd2d8e72b119cd6f70a514c08663a3866d3636727735533201d2"
-  },
-  "nodeGroups": [],
-  "id": "lghZuplyKc2MH2hI",
-  "tags": []
+  }
 }

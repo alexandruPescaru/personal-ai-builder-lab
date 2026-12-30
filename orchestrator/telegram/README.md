@@ -1,25 +1,35 @@
 # Telegram interface
 
-## Bot setup
-1. Create a bot with Telegram's BotFather.
-2. Store the token in Key Vault and create an n8n credential through the n8n UI.
-3. Record the numeric Telegram user ID and private chat ID for the authorized operator.
-4. Add those IDs to the runtime allowlist configuration. Do not infer identity from display name or username.
-5. Test only with a private chat.
-6. Configure the public HTTPS webhook after the ACA application is deployed.
+## Inactive v0.2 template
 
-Never commit the bot token, webhook secret or exported n8n credential data.
+The [workflow](../workflows/telegram-intake-v0.2.json) accepts bare commands in a private chat. Use /help without a bot suffix. Messages from bots, non-text updates, malformed identities and unauthorized senders stop before parsing or replying.
 
-## Initial command vocabulary
-- `/start`: show available commands and explain that the bot is private.
-- `/help`: show command syntax.
-- `/new <objective>`: submit a research, product, architecture, validation or coding task.
-- `/status <task-id>`: retrieve authoritative task status.
-- `/cancel <task-id>`: request cancellation if the task has not passed a non-cancellable stage.
-- `/approve <approval-id>`: approve only the specific action described in the approval request.
-- `/reject <approval-id>`: reject the specific action.
+| Runtime setting | Required value |
+| --- | --- |
+| TELEGRAM_OPERATOR_USER_ID | Operator's positive numeric Telegram user ID as a canonical decimal string |
+| TELEGRAM_OPERATOR_CHAT_ID | Authorized private chat ID in the same format |
+| TELEGRAM_ENABLE_CODE | Leave unset or false. Only the exact string `true` enables coding requests after separate approval. |
 
-The parser must reject unknown commands, malformed IDs, oversized messages and unauthorized senders.
+Supply these variables to the n8n process through the approved deployment configuration. A local Compose .env file alone does not forward new variables. The current Compose service does not yet pass them through. Verify expression access to these specific settings before activation. Missing or inaccessible settings must block intake. Never put real identities, credential exports or bot tokens in Git.
+
+## Inactive staging and webhook review
+
+1. After staging approval, back up v0.1 privately and leave it inactive. Import v0.2 as a new inactive workflow. Verify fresh workflow, trigger node and webhook IDs before publishing anything. Stop if missing or reused. The installed trigger derives its authentication value from identifiers. Treat them as sensitive and never commit a raw re-export. Removing them from the template does not invalidate historical exports.
+2. Bind one managed Telegram API credential to the trigger and all eight Telegram reply nodes. Bind only the dedicated intake credential to both PostgreSQL nodes. No reply constructs a bot-token URL. The legacy Compose token remains a separate deployment concern until v0.1 rollback dependencies are retired.
+3. Keep the runtime gate closed and all principals disabled. Do not execute the trigger, use test mode, register a webhook or activate either workflow during staging. Check the generated production path privately. Do not post it in issues or logs.
+4. Keep the editor behind owner-only Access and MFA. Leave hooks limited to exact GET /healthz until ingress approval. For delivery, allow only HTTPS POST to the exact production path with no query, matching tunnel and edge rules, cache bypass and rate limits. Block test, wildcard, API and editor paths. Review current Telegram sender networks before adding source restrictions. Require native secret-header validation and assess independent edge authentication before publication.
+5. Before separately approved activation, inspect getWebhookInfo privately for an existing registration and pending updates. The installed trigger can drop pending updates on registration. Resolve any backlog with the owner first. Never run two triggers against the same bot.
+6. In an approved test window verify missing and wrong secrets fail before execution, unrelated paths and methods remain blocked, and denied identities have no side effects. Keep database activation separate. Only after database approval test replay deduplication and confirm no automatic dispatch. Coding and worker execution each require separate approval.
+
+For rollback, block public POST first, deactivate the new workflow and verify webhook deregistration. Restore health-only ingress, verify both workflows inactive, gate closed, principals disabled and no new outbox rows. Keep v0.1 inactive. If the gate was opened, use the authorized quarantine procedure.
+
+## Commands in v0.2
+
+- /start and /help return static guidance.
+- /new requests interactive research.
+- /code requests a coding task only when explicitly enabled. It cannot grant approval or start a worker.
+- /status accepts a task UUID.
+- /cancel reports unavailable. /approve and /reject have no privileged route.
 
 ## Authorization
 Authorization is based on numeric Telegram user ID and chat ID. Default policy:
@@ -29,7 +39,6 @@ Authorization is based on numeric Telegram user ID and chat ID. Default policy:
 - No permissions granted by message content.
 - No command may approve its own request or alter the allowlist.
 
-Every approval message must include the action, target, relevant diff/What-If summary, expiry and approval ID. An approval token is single-use and bound to one task/action.
 
 ## Response behavior
 Return a task ID immediately after durable task creation. Report queue dispatch only after the authorized outbox delivery has occurred. Report progress from persisted state, not in-memory workflow execution. Never report success until the worker result is persisted and validated.
@@ -41,7 +50,7 @@ The initial n8n workflow routes `/new <objective>` to `lab.intake()` using the d
 
 The Telegram `update_id` is reserved as the idempotency key. Re-delivery of the same update returns the original task ID and does not create another task.
 
-The first slice creates only a `research` task envelope with `web:research` and `model:inference` permissions. A new task remains `accepted`; an operator must assign a worker profile and satisfy the trusted policy's separate approval condition before it can be queued. Telegram intake must not assign profiles, approve, cancel, or dispatch tasks.
+The `/new` route creates a `research` task envelope with `web:research` and `model:inference` permissions. A new task remains `accepted`; an operator must assign a worker profile and satisfy the trusted policy's separate approval condition before it can be queued. Telegram intake must not assign profiles, approve, cancel, or dispatch tasks.
 
 The inactive versioned n8n workflow supports `/status <task-id>` through the
 intake principal's limited `get_task_status` permission. It returns only the
