@@ -50,6 +50,34 @@ PostgreSQL also binds to loopback only on host port `55432` by default, forwardi
 
 Stop with `docker compose down`. Removing the local database volume is destructive: `docker compose down --volumes`.
 
+## Named Tunnel URL preparation (issue #28)
+
+The editor and webhook URLs serve different audiences. After separate deployment
+approval, replace the corresponding local settings in the untracked `.env` with
+the following values. Keep the existing encryption key and volume names.
+
+```dotenv
+N8N_HOST=n8n.apescaru.com
+N8N_PROTOCOL=http
+N8N_PORT=5678
+N8N_EDITOR_BASE_URL=https://n8n.apescaru.com/
+N8N_WEBHOOK_URL=https://hooks.apescaru.com/
+```
+
+Cloudflare terminates HTTPS. The connector uses HTTP on loopback. Keep secure
+cookies, one trusted proxy hop, owner-only Access with MFA and connector JWT
+validation on the editor. Only exact `GET /healthz` without a query is public
+on the hooks host. Setting a URL does not publish a route.
+
+Validate without starting containers from this directory using
+`docker compose --env-file .env.example config --quiet`. Never print the
+rendered configuration with real secrets. Keep Telegram inactive, skip trigger
+tests and webhook registration, and leave the PostgreSQL runtime gate closed.
+After an approved migration, verify the generated URLs, Access redirect,
+health-only rule, zero registered webhooks and closed gate. If validation
+fails, retain ingress restrictions and restore the saved configuration under
+the approved rollback plan. Remove stale Quick Tunnel references before restart.
+
 ## Initial workflow slices
 1. Telegram ingress and sender allowlist.
 2. Command parsing and task envelope validation.
