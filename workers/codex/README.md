@@ -73,7 +73,8 @@ with a filtered environment. No GitHub writes or repository tools are requested.
 Generated code runs only in separate networkless, non-root, resource-limited
 containers without host mounts. The acceptance paths exist only on tmpfs.
 Tests are evidence of behavior, not proof that generated code is safe.
-Only a fixed summary and duration are persisted. No patch survives this milestone.
+The default B.4 path persists a fixed summary and duration and discards the patch.
+See [B.5 artifact review](ARTIFACTS.md) for the separately approved retention path.
 
 ## Stop and rollback
 

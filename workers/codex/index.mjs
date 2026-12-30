@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { artifacts } from './artifacts.mjs';
 import { check, execute, operator, scope } from './worker.mjs';
 import { cleanEnv, generate, validate } from './sandbox.mjs';
 
@@ -43,7 +44,16 @@ try {
   check(lock.rows[0].ok);
   shutdown.signal.throwIfAborted();
   const result = worker
-    ? await execute({ db, id, base, digest, generate, validate, signal: shutdown.signal })
+    ? await execute({
+        db,
+        id,
+        base,
+        digest,
+        generate,
+        validate,
+        artifacts: artifacts(),
+        signal: shutdown.signal,
+      })
     : await operator(db, id, base, mode === 'Approve' ? { digest, expiry: Number(expiry) } : undefined);
   console.log(JSON.stringify(result, null, 2));
   if (worker && result.status !== 'succeeded') process.exitCode = 2;

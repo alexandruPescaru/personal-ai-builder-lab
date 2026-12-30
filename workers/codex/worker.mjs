@@ -15,6 +15,16 @@ export const limits = {
   image: 'node:20-alpine',
   files: ['acceptance/validate-project-url.mjs', 'acceptance/validate-project-url.test.mjs'],
 };
+export const retention = Object.freeze({
+  storage: 'windows-dpapi-user-v1',
+  lifetimeSeconds: 86400,
+  maxFileBytes: 32768,
+  maxBundleBytes: 262144,
+  quotaBytes: 16777216,
+  tests: 'portfolio-url-v1',
+  scanner: 'js-local-v1',
+  changes: 'add-only',
+});
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 export function check(ok) {
   if (!ok) throw new Error('Local execution refused');
@@ -39,8 +49,11 @@ export function review(id, snapshot, base, expiry) {
     permissions: ['repo:read', 'repo:branch-write', 'model:inference'],
     approval: { required_before_execution: true },
   };
+  const retain = e.permissions?.includes('artifact:write');
+  if (retain) envelope.permissions.push('artifact:write');
   check(isDeepStrictEqual(envelope, e));
-  const plan = { version: 1, envelope, policy, base, expiry, limits };
+  const plan = { version: retain ? 2 : 1, envelope, policy, base, expiry, limits };
+  if (retain) plan.retention = retention;
   const digest = createHash('sha256').update(JSON.stringify(plan)).digest('hex');
   return { ...plan, digest };
 }
@@ -73,6 +86,7 @@ export async function execute({
   digest,
   generate,
   validate,
+  artifacts,
   signal,
   heartbeatMs = 15000,
   budgetMs = limits.seconds * 1000,
@@ -87,12 +101,14 @@ export async function execute({
   ]);
   stop.throwIfAborted();
   await db.query('BEGIN');
-  let claim;
+  let claim, plan;
   try {
     const result = await db.query('SELECT lab_local.claim($1,$2) AS receipt', [id, digest]);
     claim = result.rows[0].receipt;
     check(claim.profile === 'coding' && claim.worker === 'lab_worker_coding' && claim.fence === '1');
-    check(review(id, claim.snapshot, base, claim.expiry).digest === digest);
+    plan = review(id, claim.snapshot, base, claim.expiry);
+    check(plan.digest === digest);
+    if (plan.retention) check(artifacts);
     stop.throwIfAborted();
     await db.query('COMMIT');
   } catch (error) {
@@ -116,10 +132,13 @@ export async function execute({
     });
   }, heartbeatMs);
   let status = 'failed';
+  let staged;
   try {
     await renew();
     stop.throwIfAborted();
-    const files = await generate(stop);
+    if (plan.retention) await artifacts.prepare(plan);
+    stop.throwIfAborted();
+    const files = await generate(stop, plan.retention);
     stop.throwIfAborted();
     check(Object.keys(files).sort().join(',') === 'module,tests');
     for (const value of Object.values(files)) {
@@ -130,13 +149,23 @@ export async function execute({
           Buffer.byteLength(value) <= 32768,
       );
     }
-    await validate(files, stop);
+    Object.freeze(files);
+    if (plan.retention) await artifacts.inspect(plan, files);
+    stop.throwIfAborted();
+    const evidence = await validate(files, stop);
+    stop.throwIfAborted();
+    if (plan.retention) staged = await artifacts.stage(plan, claim.fence, files, evidence);
+    stop.throwIfAborted();
     status = 'succeeded';
   } catch {
     // Never persist model text, subprocess output or exception details.
   } finally {
     clearInterval(timer);
     await pending;
+  }
+  if (staged && stop.aborted) {
+    await artifacts.discard(staged);
+    staged = undefined;
   }
   controller.signal.throwIfAborted();
   if (stop.aborted) status = signal?.aborted ? 'cancelled' : 'timed_out';
@@ -149,10 +178,17 @@ export async function execute({
     summary: status === 'succeeded' ? 'Disposable URL checks passed.' : 'Disposable execution stopped.',
     metrics: { duration_seconds: (performance.now() - start) / 1000 },
   };
+  // An ambiguous commit leaves a sealed, invisible package until expiry.
+  if (staged && status === 'succeeded') result.artifacts = [staged.reference];
   const completion = await db.query('SELECT lab.complete_task($1,session_user::text,$2,$3) AS ok', [
     ...keys,
     JSON.stringify(result),
   ]);
-  check(completion.rows[0]?.ok === true);
-  return { id, status };
+  if (completion.rows[0]?.ok !== true) {
+    if (staged) await artifacts.discard(staged);
+    throw new Error('Completion denied');
+  }
+  if (!staged) return { id, status };
+  await artifacts.confirm(staged);
+  return { id, status, artifact: staged.reference };
 }

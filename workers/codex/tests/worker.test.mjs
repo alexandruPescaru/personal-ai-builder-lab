@@ -135,3 +135,101 @@ test('child environment excludes credentials', () => {
   assert.equal(cleanEnv().LAB_OPERATOR_DATABASE_URL, undefined);
   assert.equal(cleanEnv().GITHUB_TOKEN, undefined);
 });
+
+function retainingFixture(options = {}) {
+  const requests = [];
+  const snapshot = {
+    policy: '1',
+    envelope: { ...envelope, permissions: [...envelope.permissions, 'artifact:write'] },
+  };
+  const plan = review(id, snapshot, base, expiry);
+  const f = fixture({ ...options, receipt: { snapshot } });
+  const reference = {
+    name: 'review-v1',
+    uri: 'lab-local:' + id,
+    content_type: 'application/octet-stream',
+    size_bytes: 123,
+    sha256: 'b'.repeat(64),
+  };
+  const artifacts = {
+    prepare() {},
+    inspect() {
+      requests.push('inspect');
+    },
+    async stage() {
+      requests.push('stage');
+      return { reference };
+    },
+    async confirm() {
+      requests.push('confirm');
+    },
+    async discard() {
+      requests.push('discard');
+    },
+  };
+  return { ...f, artifacts, requests, reference, digest: plan.digest, plan };
+}
+test('legacy approval produces no artifacts, opt-in changes digest and requires a store', async () => {
+  const f = retainingFixture();
+  assert.equal(f.plan.version, 2);
+  assert.notEqual(f.digest, digest);
+  const legacy = await execute({ ...fixture(), artifacts: f.artifacts });
+  assert.equal(legacy.artifact, undefined);
+  assert.deepEqual(f.requests, []);
+  await assert.rejects(execute({ ...f, artifacts: undefined }));
+  assert.equal(f.calls.at(-1).sql, 'ROLLBACK');
+  await assert.rejects(execute({ ...f, digest }));
+  assert.deepEqual(f.requests, []);
+});
+test('fenced commit anchors only an opaque reference before confirmation', async () => {
+  const f = retainingFixture();
+  const query = f.db.query.bind(f.db);
+  f.db.query = async (sql, args) => {
+    if (sql.includes('complete_task')) {
+      f.requests.push('commit');
+      const result = JSON.parse(args[2]);
+      assert.deepEqual(result.artifacts, [f.reference]);
+      assert.ok(!args[2].includes('source'));
+    }
+    return query(sql, args);
+  };
+  assert.deepEqual((await execute(f)).artifact, f.reference);
+  assert.deepEqual(f.requests, ['inspect', 'stage', 'commit', 'confirm']);
+});
+test('stale fence or cancellation discards package, ambiguous commit stays invisible', async () => {
+  const stale = retainingFixture({ complete: false });
+  await assert.rejects(execute(stale));
+  assert.deepEqual(stale.requests, ['inspect', 'stage', 'discard']);
+  const cancelled = retainingFixture();
+  const ctrl = new AbortController();
+  const stage = cancelled.artifacts.stage;
+  cancelled.artifacts.stage = async () => {
+    ctrl.abort();
+    return stage();
+  };
+  assert.equal((await execute({ ...cancelled, signal: ctrl.signal })).status, 'cancelled');
+  assert.deepEqual(cancelled.requests, ['inspect', 'stage', 'discard']);
+  assert.equal(JSON.parse(cancelled.calls.at(-1).args[2]).artifacts, undefined);
+  const uncertain = retainingFixture();
+  const query = uncertain.db.query.bind(uncertain.db);
+  uncertain.db.query = async (sql, args) => {
+    if (sql.includes('complete_task')) throw Error('response lost');
+    return query(sql, args);
+  };
+  await assert.rejects(execute(uncertain));
+  assert.deepEqual(uncertain.requests, ['inspect', 'stage']);
+});
+test('scan, validation and storage faults never attach content or a success receipt', async () => {
+  for (const fault of ['inspect', 'validate', 'stage']) {
+    const f = retainingFixture();
+    const fail = async () => {
+      throw Error('fixture secret');
+    };
+    if (fault === 'validate') f.validate = fail;
+    else f.artifacts[fault] = fail;
+    assert.equal((await execute(f)).status, 'failed');
+    assert.ok(!f.requests.includes('confirm'));
+    assert.ok(!JSON.stringify(f.calls).includes('fixture secret'));
+    assert.equal(JSON.parse(f.calls.at(-1).args[2]).artifacts, undefined);
+  }
+});

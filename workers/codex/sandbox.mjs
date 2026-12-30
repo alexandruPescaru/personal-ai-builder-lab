@@ -5,9 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { check, limits, objective } from './worker.mjs';
 
-export const dockerHost = process.platform === 'win32'
-  ? 'npipe:////./pipe/docker_engine'
-  : 'unix:///var/run/docker.sock';
+export const dockerHost =
+  process.platform === 'win32' ? 'npipe:////./pipe/docker_engine' : 'unix:///var/run/docker.sock';
 
 export function cleanEnv() {
   const keys = ['PATH', 'SystemRoot', 'TEMP', 'TMP', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA'];
@@ -49,7 +48,7 @@ function run(cmd, args, cwd, signal, input = '') {
   });
 }
 
-export async function generate(signal) {
+export async function generate(signal, retention) {
   const cwd = await mkdtemp(path.join(tmpdir(), 'lab-url-'));
   try {
     await copyFile(new URL('./result.schema.json', import.meta.url), path.join(cwd, 'schema.json'));
@@ -65,7 +64,10 @@ export async function generate(signal) {
     ];
     const prompt =
       objective +
-      ' Return module and tests as source strings only. Export isValidPortfolioUrl(value) as a boolean predicate. Reject credentials, missing hosts, nonstrings and malformed inputs. Use node:test, node:assert/strict and ./validate-project-url.mjs. No tools, commands or file access.';
+      ' Return module and tests as source strings only. Export isValidPortfolioUrl(value) as a boolean predicate. Reject credentials, missing hosts, nonstrings and malformed inputs. Use node:test, node:assert/strict and ./validate-project-url.mjs. No tools, commands or file access.' +
+      (retention
+        ? ' Use printable ASCII and LF only. No imports in the implementation. Use static imports and direct test() calls in the tests. Use reserved example domains only. Do not include personal data, secrets, email addresses, or credential strings. The independent suite covers userinfo.'
+        : '');
     await run(
       'codex.exe',
       [
@@ -122,16 +124,23 @@ const independent = [
 ].join('\n');
 
 // Only these two relative paths exist on the disposable tmpfs. No host bind mounts.
+// Trusted parent only consumes node:test events. Test stdout is never a verdict.
 const harness = [
   "const fs=require('node:fs');",
   "const [moduleText,tests]=JSON.parse(fs.readFileSync(0,'utf8'));",
   "fs.writeFileSync('validate-project-url.mjs',moduleText);",
   "fs.writeFileSync('validate-project-url.test.mjs',tests);",
-  "const result=require('node:child_process').spawnSync(process.execPath,['--test','--test-reporter=tap','validate-project-url.test.mjs'],{timeout:5000,maxBuffer:65536});",
-  'if(result.status!==0)process.exit(1);process.stdout.write(result.stdout);',
+  'process.execArgv=[];',
+  "const events=require('node:test').run({files:['validate-project-url.test.mjs'],timeout:5000});",
+  'let passed=0, failed=false;',
+  "events.on('test:fail',()=>failed=true);",
+  "events.on('test:pass',t=>{if(t.skip||t.todo||t.name.endsWith('validate-project-url.test.mjs'))failed=true;else passed++});",
+  "events.on('end',()=>{if(failed||!passed)process.exit(1);process.stdout.write(JSON.stringify({passed}))});",
+  'events.resume();',
 ].join('\n');
 
 export async function validate(files, signal) {
+  const counts = [];
   for (const [suite, count] of [
     [independent, cases.length],
     [files.tests, null],
@@ -141,7 +150,9 @@ export async function validate(files, signal) {
       const report = await run(
         'docker',
         [
-          '--host', dockerHost, 'run',
+          '--host',
+          dockerHost,
+          'run',
           '--rm',
           '--name',
           name,
@@ -175,13 +186,19 @@ export async function validate(files, signal) {
         AbortSignal.any([signal, AbortSignal.timeout(15000)]),
         JSON.stringify([files.module, suite]),
       );
-      const passed = Number(report.match(/^# pass (\d+)$/m)?.[1]);
-      check(passed > 0 && (!count || passed === count) && /^# fail 0$/m.test(report));
+      const { passed } = JSON.parse(report);
+      check(Number.isSafeInteger(passed) && passed > 0 && (!count || passed === count));
+      counts.push(passed);
     } catch (error) {
       try {
-        execFileSync('docker', ['--host', dockerHost, 'rm', '-f', name], { env: cleanEnv(), stdio: 'ignore', timeout: 5000 });
+        execFileSync('docker', ['--host', dockerHost, 'rm', '-f', name], {
+          env: cleanEnv(),
+          stdio: 'ignore',
+          timeout: 5000,
+        });
       } catch {}
       throw error;
     }
   }
+  return { independent: counts[0], generated: counts[1] };
 }
