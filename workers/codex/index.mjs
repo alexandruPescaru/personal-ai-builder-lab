@@ -1,24 +1,55 @@
-import { createInterface } from 'node:readline';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import { executeNotification, loadConfig } from './worker.mjs';
+import { check, execute, operator, scope } from './worker.mjs';
+import { cleanEnv, generate, validate } from './sandbox.mjs';
 
-const config = loadConfig();
-const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
-const lines = [];
-for await (const line of input) {
-  lines.push(line);
-  if (lines.join('\n').length > 65536) throw new Error('Notification exceeds 64 KiB');
-}
-if (lines.length !== 1) throw new Error('Provide exactly one JSON notification line on stdin');
-
-const database = new pg.Pool({ connectionString: config.databaseUrl, max: 1, connectionTimeoutMillis: 10000 });
+const [mode, id, digest, expiry] = process.argv.slice(2);
+const worker = mode === 'Execute';
+const shutdown = new AbortController();
+for (const event of ['SIGINT', 'SIGTERM']) process.once(event, () => shutdown.abort());
+let db;
 try {
-  const result = await executeNotification({ notification: lines[0], database, config });
-  process.stdout.write(`${JSON.stringify({ claimed: result.claimed, completed: result.completed ?? false })}\n`);
-  if (result.claimed && result.completed !== true) process.exitCode = 2;
+  check(['Preview', 'Approve', 'Execute'].includes(mode));
+  check(process.argv.length === { Preview: 4, Approve: 6, Execute: 5 }[mode]);
+  check(mode === 'Preview' || /^[0-9a-f]{64}$/.test(digest));
+  const base = execFileSync(
+    'git',
+    ['rev-parse', '--verify', 'refs/remotes/origin/' + scope.base_branch + '^{commit}'],
+    {
+      cwd: fileURLToPath(new URL('../../', import.meta.url)),
+      env: cleanEnv(),
+      encoding: 'utf8',
+      timeout: 5000,
+    },
+  ).trim();
+  const url = new URL(process.env[worker ? 'LAB_WORKER_DATABASE_URL' : 'LAB_OPERATOR_DATABASE_URL']);
+  check(['postgresql:', 'postgres:'].includes(url.protocol) && url.hostname === '127.0.0.1');
+  check(url.username === (worker ? 'lab_worker_coding' : 'lab_operator_login'));
+  check(url.password && !url.search && !url.hash && /^\/[a-zA-Z0-9_]+$/.test(url.pathname));
+  db = new pg.Client({
+    user: url.username,
+    password: decodeURIComponent(url.password),
+    host: url.hostname,
+    port: Number(url.port || 5432),
+    database: url.pathname.slice(1),
+    connectionTimeoutMillis: 5000,
+    query_timeout: 6000,
+    statement_timeout: 5000,
+  });
+  db.on('error', () => shutdown.abort());
+  await db.connect();
+  const lock = await db.query('SELECT pg_try_advisory_lock(209802, 1) AS ok');
+  check(lock.rows[0].ok);
+  shutdown.signal.throwIfAborted();
+  const result = worker
+    ? await execute({ db, id, base, digest, generate, validate, signal: shutdown.signal })
+    : await operator(db, id, base, mode === 'Approve' ? { digest, expiry: Number(expiry) } : undefined);
+  console.log(JSON.stringify(result, null, 2));
+  if (worker && result.status !== 'succeeded') process.exitCode = 2;
 } catch {
-  process.stderr.write('Codex worker stopped safely; inspect PostgreSQL task status and worker logs.\n');
+  console.error('Stopped. Check task and lease state before any further action.');
   process.exitCode = 1;
 } finally {
-  await database.end();
+  await db?.end();
 }

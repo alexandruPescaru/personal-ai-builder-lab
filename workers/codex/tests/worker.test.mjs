@@ -1,95 +1,137 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import test from 'node:test';
-import { executeNotification, loadConfig, parseNotification } from '../worker.mjs';
+import { setTimeout as wait } from 'node:timers/promises';
+import { execute, review, objective, scope } from '../worker.mjs';
+import { cleanEnv } from '../sandbox.mjs';
 
-const taskId = '814c0022-7bae-4b5f-b55c-7bdd87e82a0c';
+const id = '814c0022-7bae-4b5f-b55c-7bdd87e82a0c';
+const base = '1'.repeat(40);
+const expiry = 1900000000;
 const envelope = {
-  schema_version: '1.0', task_id: taskId, task_type: 'coding', worker_profile: 'coding',
-  execution_mode: 'autonomous', timeout_seconds: 300, objective: 'Implement a small change.',
+  schema_version: '1.0',
+  task_id: id,
+  correlation_id: 'f9f9826e-1d3f-4be2-8839-91a00dd437cb',
+  created_at: '2026-01-01T00:00:00.000Z',
+  requested_by: 'telegram:authorized-operator',
+  task_type: 'coding',
+  objective,
+  context: scope,
+  worker_profile: 'coding',
+  execution_mode: 'autonomous',
+  timeout_seconds: 1800,
   permissions: ['repo:read', 'repo:branch-write', 'model:inference'],
+  approval: { required_before_execution: true },
 };
+const snapshot = { envelope, policy: '1' };
+const { digest } = review(id, snapshot, base, expiry);
+test('review binds exact Telegram scope, policy, permissions, base and deadline', () => {
+  for (const change of [
+    { objective: 'run a command' },
+    { worker_profile: 'light' },
+    { requested_by: 'other' },
+    { context: { ...scope, base_branch: 'main' } },
+    { approval: { required_before_execution: false } },
+    { permissions: [...envelope.permissions, 'repo:branch-write'] },
+    { permissions: ['repo:read'] },
+    { permissions: [...envelope.permissions, 'repo:pull-request'] },
+    { extra: true },
+  ])
+    assert.throws(() => review(id, { ...snapshot, envelope: { ...envelope, ...change } }, base, expiry));
+  assert.notEqual(review(id, snapshot, '2'.repeat(40), expiry).digest, digest);
+  assert.notEqual(review(id, snapshot, base, expiry + 1).digest, digest);
+  assert.notEqual(review(id, { ...snapshot, policy: '2' }, base, expiry).digest, digest);
+});
 
-function fakeDatabase(overrides = {}) {
+function fixture({ receipt = {}, renew = () => true, complete = true } = {}) {
   const calls = [];
-  return {
-    calls,
-    async query(sql, parameters = []) {
-      calls.push({ sql, parameters });
-      if (sql.startsWith('SELECT session_user')) return { rows: [{ worker_id: 'lab_worker_coding' }] };
-      if (sql.includes('lab.claim_task')) return { rows: [{ envelope: overrides.envelope ?? envelope, fence: '9', lease_expires_at: new Date().toISOString(), assigned_worker_profile: overrides.profile ?? 'coding' }] };
-      if (sql.includes('lab.complete_task')) return { rows: [{ completed: true }] };
-      throw new Error('unexpected database query');
+  const db = {
+    async query(sql, args) {
+      calls.push({ sql, args });
+      if (sql.includes('local.claim'))
+        return {
+          rows: [
+            {
+              receipt: {
+                worker: 'lab_worker_coding',
+                profile: 'coding',
+                snapshot,
+                expiry,
+                fence: '1',
+                ...receipt,
+              },
+            },
+          ],
+        };
+      if (sql.includes('renew_lease')) return { rows: [{ ok: renew() }] };
+      if (sql.includes('complete_task')) return { rows: [{ ok: complete }] };
     },
   };
-}
-
-test('notification must have exactly the delivery fields', () => {
-  assert.deepEqual(parseNotification({ task_id: taskId, schema_version: '1.0' }), { task_id: taskId, schema_version: '1.0' });
-  assert.throws(() => parseNotification({ task_id: taskId, schema_version: '1.0', dispatch_generation: 2 }), /Invalid task notification/);
-  assert.throws(() => parseNotification({ task_id: taskId, schema_version: '2.0' }), /Invalid task notification/);
-});
-
-test('worker claims from PostgreSQL, uses a scoped worktree and completes with the database fence', async (t) => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'lab-codex-worker-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const repoRoot = path.join(root, 'repo');
-  const worktreeRoot = path.join(root, 'worktrees');
-  await mkdir(repoRoot);
-  const database = fakeDatabase();
-  const processes = [];
-  const processRunner = async (command, args) => {
-    processes.push({ command, args });
-    if (args[0] === 'worktree') await mkdir(args[3], { recursive: true });
-    if (args[0] === 'exec') {
-      const outputPath = args[args.indexOf('--output-last-message') + 1];
-      await writeFile(outputPath, JSON.stringify({ status: 'succeeded', summary: 'Implemented and checked.' }));
-    }
+  return {
+    calls,
+    db,
+    id,
+    base,
+    digest,
+    generate: async () => ({ module: 'source', tests: 'tests' }),
+    validate: async () => {},
   };
-  const config = { repoRoot, worktreeRoot, baseBranch: 'project-orchestrator-dev', leaseSeconds: 60, git: 'git', codex: 'codex' };
-  const result = await executeNotification({ notification: { task_id: taskId, schema_version: '1.0' }, database, config, processRunner, setIntervalFn: () => 1, clearIntervalFn: () => {} });
-
-  assert.equal(result.completed, true);
-  assert.deepEqual(database.calls[1].parameters, [taskId, 60]);
-  const completion = database.calls.find((call) => call.sql.includes('lab.complete_task'));
-  assert.deepEqual(completion.parameters.slice(0, 2), [taskId, '9']);
-  assert.equal(JSON.parse(completion.parameters[2]).worker_id, 'lab_worker_coding');
-  const codex = processes.find((item) => item.command === 'codex');
-  assert.ok(codex.args.includes('workspace-write'));
-  assert.ok(codex.args.includes('--approve-for-me'));
-  assert.ok(codex.args.includes('--no-subagents'));
-  assert.ok(codex.args.includes('disabled'));
-  assert.ok(!codex.args.includes('--dangerously-bypass-approvals-and-sandbox'));
+}
+test('wrong claim rolls back before generation', async () => {
+  for (const receipt of [
+    { profile: 'light' },
+    { worker: 'other' },
+    { fence: '2' },
+    { expiry: expiry + 1 },
+  ]) {
+    const f = fixture({ receipt });
+    await assert.rejects(execute(f));
+    assert.equal(f.calls.at(-1).sql, 'ROLLBACK');
+  }
 });
-
-test('worker refuses a non-coding task without starting Codex', async () => {
-  const database = fakeDatabase({ envelope: { ...envelope, task_type: 'research' } });
-  let processCount = 0;
-  await assert.rejects(executeNotification({
-    notification: { task_id: taskId, schema_version: '1.0' }, database,
-    config: { repoRoot: 'C:/repo', worktreeRoot: 'C:/worktrees', baseBranch: 'project-orchestrator-dev', leaseSeconds: 60, git: 'git', codex: 'codex' },
-    processRunner: async () => { processCount += 1; },
-  }), /not eligible/);
-  assert.equal(processCount, 0);
-  assert.equal(database.calls.some((call) => call.sql.includes('lab.complete_task')), false);
+test('failed renewal interrupts generation and suppresses completion', async () => {
+  let renewals = 0;
+  const f = fixture({ renew: () => ++renewals === 1 });
+  await assert.rejects(
+    execute({ ...f, heartbeatMs: 5, generate: (signal) => wait(500, null, { signal }) }),
+  );
+  assert.equal(renewals, 2);
+  assert.ok(!f.calls.some((c) => c.sql.includes('complete_task')));
 });
-
-test('worker refuses extra envelope permissions without starting Codex', async () => {
-  const database = fakeDatabase({ envelope: { ...envelope, permissions: [...envelope.permissions, 'repo:pull-request'] } });
-  let processCount = 0;
-  await assert.rejects(executeNotification({
-    notification: { task_id: taskId, schema_version: '1.0' }, database,
-    config: { repoRoot: 'C:/repo', worktreeRoot: 'C:/worktrees', baseBranch: 'project-orchestrator-dev', leaseSeconds: 60, git: 'git', codex: 'codex' },
-    processRunner: async () => { processCount += 1; },
-  }), /not eligible/);
-  assert.equal(processCount, 0);
+test('deadline and stale completion fail closed', async () => {
+  const f = fixture();
+  const result = await execute({
+    ...f,
+    budgetMs: 10,
+    generate: (signal) => wait(500, null, { signal }),
+  });
+  assert.equal(result.status, 'timed_out');
+  assert.deepEqual(f.calls.at(-1).args.slice(0, 2), [id, '1']);
+  await assert.rejects(execute(fixture({ complete: false })));
 });
-
-test('loadConfig requires database and explicit local paths without exposing values', () => {
-  assert.throws(() => loadConfig({}), /Missing required setting: LAB_WORKER_DATABASE_URL/);
-  const config = loadConfig({ LAB_WORKER_DATABASE_URL: 'hidden', LAB_REPOSITORY_ROOT: 'repo', LAB_WORKTREE_ROOT: 'worktrees' });
-  assert.equal(config.baseBranch, 'project-orchestrator-dev');
-  assert.equal(config.leaseSeconds, 60);
+test('invalid artifacts never reach validation or persisted output', async () => {
+  for (const files of [
+    { module: 'secret', tests: 'x', path: '../x' },
+    { module: 'secret', tests: '' },
+    { module: 'secret', tests: 'a'.repeat(32769) },
+    null,
+  ]) {
+    const f = fixture();
+    let ran = false;
+    const result = await execute({
+      ...f,
+      generate: async () => files,
+      validate: async () => {
+        ran = true;
+      },
+    });
+    assert.equal(result.status, 'failed');
+    assert.equal(ran, false);
+    assert.ok(!JSON.stringify(f.calls).includes('secret'));
+  }
+});
+test('child environment excludes credentials', () => {
+  process.env.LAB_OPERATOR_DATABASE_URL = 'fixture';
+  process.env.GITHUB_TOKEN = 'fixture';
+  assert.equal(cleanEnv().LAB_OPERATOR_DATABASE_URL, undefined);
+  assert.equal(cleanEnv().GITHUB_TOKEN, undefined);
 });
