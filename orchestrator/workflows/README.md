@@ -26,7 +26,8 @@ Do not commit credential values or environment-specific secrets.
 - The Telegram `update_id` is the intake idempotency key. PostgreSQL returns the existing task ID for duplicate deliveries.
 - New tasks are reported as `accepted`. This workflow does not assign a worker profile, approve execution, create an outbox entry, or dispatch a queue message.
 - Invalid `/new` syntax receives a usage response.
-- Unauthorized senders are routed to `/access_denied` before command parsing. The authorization condition requires the configured chat ID, sender ID, and a private chat.
+- Only private text messages with an exact numeric sender and chat match reach the parser. Invalid updates stop silently. Use bare commands without a bot suffix. The coding route defaults to the unknown-command response until separately enabled.
+- See the [Telegram staging checklist](../telegram/README.md) for runtime settings, credential binding and webhook controls.
 
 ### Local workflow tests
 
@@ -36,11 +37,11 @@ Run the workflow Code-node and routing tests from the repository root with Node.
 node --test orchestrator/workflows/tests/telegram-intake.test.mjs
 ```
 
-The tests load the exported workflow JSON. They cover sender authorization, inactive export state, `/new` validation and contract parity, `/status` UUID validation and database routing, and invalid-envelope rejection. They do not call Telegram, PostgreSQL, n8n, or Azure. A passing local test run is not a substitute for controlled database integration testing.
+The tests load the template and evaluate its JavaScript expressions with synthetic identities. They check the coding opt-in, permission limits, credential isolation and reply routing. They cover sender authorization, inactive export state, `/new` validation and contract parity, `/status` UUID validation and database routing, and invalid-envelope rejection. They do not call Telegram, PostgreSQL, n8n, or Azure. A passing local test run is not a substitute for controlled database integration testing.
 
 ### Import and activation prerequisites
 
-After importing the workflow, select the existing dedicated PostgreSQL intake credential on the `Create task in PostgreSQL` and `Get task status from PostgreSQL` nodes. Do not select the n8n internal database credential or an operator credential.
+During separately approved inactive staging, bind the same Telegram API credential to the trigger and all eight send nodes. Select the existing dedicated PostgreSQL intake credential on the `Create task in PostgreSQL` and `Get task status from PostgreSQL` nodes. Do not select the n8n internal database credential or an operator credential.
 
 The PostgreSQL runtime gate must be open through the separately approved recovery/activation procedure before invoking `lab.intake()`. Keep the runtime gate closed until all security and integration acceptance checks are complete. Do not use `/new` or `/code` as a gate test. The coding profile requires a separately provisioned worker principal and an enabled coding intake policy before `/code` can create a policy-current task. The administrator-only preparation script is [prepare-coding-worker.sql](../database/ops/prepare-coding-worker.sql); it leaves the new principal disabled and the runtime gate closed. Review its preconditions and postconditions before any use.
 

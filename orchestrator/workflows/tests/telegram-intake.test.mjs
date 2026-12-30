@@ -54,40 +54,41 @@ function runInlineValidator() {
   return vm.runInNewContext(`(function () {\n${validatorSource}\nreturn { validate };\n})()`);
 }
 
-function authorizationMatches(update) {
-  const config = nodeByName('Authorize sender').parameters.conditions;
-  const conditions = config.conditions;
+const operator = { TELEGRAM_OPERATOR_USER_ID: '101', TELEGRAM_OPERATOR_CHAT_ID: '202' };
 
+function evaluate(expression, update, env) {
+  assert.match(expression, /^={{ .* }}$/);
+  return vm.runInNewContext(expression.slice(3, -2), { $json: update, $env: env });
+}
+
+function authorizationMatches(update, env = operator) {
+  const { conditions: config, looseTypeValidation } = nodeByName('Authorize sender').parameters;
+  assert.equal(looseTypeValidation, false);
+  assert.equal(config.options.typeValidation, 'strict');
   assert.equal(config.combinator, 'and');
-  assert.equal(config.options.caseSensitive, true);
+  assert.equal(config.conditions.length, 1);
+  const [condition] = config.conditions;
+  assert.equal(condition.operator.operation, 'equals');
+  assert.equal(condition.rightValue, 'true');
+  return evaluate(condition.leftValue, update, env) === condition.rightValue;
+}
 
-  return conditions.every((condition) => {
-    assert.equal(condition.operator.type, 'string');
+function route(text, env = operator) {
+  const { rules, options } = nodeByName('Parse command').parameters;
+  assert.equal(options.fallbackOutput, 'extra');
+  const index = rules.values.findIndex(({ conditions }) => {
+    const [condition] = conditions.conditions;
     assert.equal(condition.operator.operation, 'equals');
-
-    let actual;
-
-    if (condition.leftValue.includes('message.chat.id')) {
-      actual = String(update.message.chat.id);
-    } else if (condition.leftValue.includes('message.from.id')) {
-      actual = String(update.message.from.id);
-    } else if (condition.leftValue.includes('message.chat.type')) {
-      actual = update.message.chat.type;
-    } else {
-      throw new Error(
-        `Unexpected authorization expression: ${condition.leftValue}`
-      );
-    }
-
-    return actual === condition.rightValue;
+    return evaluate(condition.leftValue, { message: { text } }, env) === condition.rightValue;
   });
+  return workflow.connections['Parse command'].main.at(index)[0].node;
 }
 
 const authorizedUpdate = {
   update_id: 987654321,
   message: {
-    chat: { id: 8924641093, type: 'private' },
-    from: { id: 8924641093 },
+    chat: { id: 202, type: 'private' },
+    from: { id: 101, is_bot: false },
     text: '/new Test objective',
   },
 };
@@ -114,10 +115,97 @@ test('authorization rejects group chats', () => {
   assert.equal(authorizationMatches(update), false);
 });
 
-test('authorization false output is wired to access denied, not command parsing', () => {
-  const routes = workflow.connections['Authorize sender'].main;
-  assert.equal(routes[0][0].node, 'Parse command');
-  assert.equal(routes[1][0].node, 'Send Telegram response /access_denied');
+test('only approved messages reach parsing, with no side effects on denial', () => {
+  const targets = name => workflow.connections[name].main.map(output => output.map(edge => edge.node));
+  assert.deepEqual(targets('Telegram Trigger'), [['Authorize sender']]);
+  assert.deepEqual(targets('Authorize sender'), [['Parse command'], []]);
+});
+
+test('missing, malformed or swapped operator configuration fails closed', () => {
+  for (const env of [{}, { TELEGRAM_OPERATOR_USER_ID: '101' }, { TELEGRAM_OPERATOR_CHAT_ID: '202' },
+    { ...operator, TELEGRAM_OPERATOR_USER_ID: '0101' },
+    { TELEGRAM_OPERATOR_CHAT_ID: '101', TELEGRAM_OPERATOR_USER_ID: '202' }]) {
+    assert.equal(authorizationMatches(authorizedUpdate, env), false);
+  }
+});
+
+test('malformed, bot, channel and non-text updates are denied', () => {
+  const { message } = authorizedUpdate;
+  for (const patch of [{}, { message: null }, { update_id: -1 }, { update_id: 1.5 },
+    { update_id: Number.MAX_SAFE_INTEGER + 1 }, { message: { ...message, text: null } },
+    { message: { ...message, text: ' ' } }, { message: { ...message, from: null } },
+    { message: { ...message, from: { id: '101', is_bot: false } } },
+    { message: { ...message, from: { id: 101, is_bot: true } } },
+    { message: { ...message, chat: { id: 202, type: 'channel' } } }]) {
+    const update = Object.keys(patch).length ? { ...authorizedUpdate, ...patch } : {};
+    assert.equal(authorizationMatches(update), false);
+  }
+});
+
+test('coding requires explicit opt-in and privileged commands never reach SQL', () => {
+  const fallback = 'Send Telegram response /fallback';
+  const enabled = { ...operator, TELEGRAM_ENABLE_CODE: 'true' };
+  for (const value of [undefined, 'false', '1', 'TRUE']) {
+    assert.equal(route('/code build', { ...operator, TELEGRAM_ENABLE_CODE: value }), fallback);
+  }
+  assert.equal(route('/code build', enabled), 'Validate /new command');
+  assert.equal(route('/new research'), 'Validate /new command');
+  assert.equal(route('/start'), 'Send Telegram response /start');
+  assert.equal(route('/status id'), 'Validate /status command');
+  assert.equal(route('/cancel id'), 'Send Telegram response /cancel');
+  for (const command of ['/approve id', '/reject id', '/code@OtherBot build', '/newer x']) {
+    assert.equal(route(command, enabled), fallback);
+  }
+});
+
+test('template has no deployment bindings or token-bearing HTTP nodes', () => {
+  for (const key of ['id', 'versionId', 'meta', 'pinData']) assert.ok(!(key in workflow));
+  assert.doesNotMatch(JSON.stringify(workflow), /api\.telegram\.org|TELEGRAM_BOT_TOKEN/);
+  const trigger = nodeByName('Telegram Trigger');
+  assert.equal(trigger.typeVersion, 1.5);
+  assert.deepEqual(trigger.parameters.updates, ['message']);
+  for (const node of workflow.nodes) {
+    for (const key of ['id', 'credentials', 'webhookId']) assert.ok(!(key in node));
+    assert.notEqual(node.type, 'n8n-nodes-base.httpRequest');
+    if (!node.name.startsWith('Send Telegram response')) continue;
+    assert.equal(node.type, 'n8n-nodes-base.telegram');
+    assert.equal(node.parameters.operation, 'sendMessage');
+    assert.equal(node.parameters.chatId, "={{ $('Telegram Trigger').item.json.message.chat.id }}");
+    assert.ok(!workflow.connections[node.name]?.main.flat().length);
+    if (node.parameters.text.startsWith('=')) evaluate(node.parameters.text, { created: true }, {});
+  }
+});
+
+test('only the two parameterized intake functions are reachable as SQL nodes', () => {
+  const sql = workflow.nodes.filter(node => node.type === 'n8n-nodes-base.postgres');
+  assert.equal(sql.length, 2);
+  for (const { parameters } of sql) {
+    assert.match(parameters.query, /\$1::jsonb/);
+    assert.doesNotMatch(parameters.query, /{{|\b(?:insert|update|delete|call|grant|execute)\b/i);
+    assert.match(parameters.options.queryReplacement, /^={{ JSON\.stringify/);
+  }
+  const calls = sql.flatMap(node => node.parameters.query.match(/lab\.\w+/g) ?? []);
+  assert.deepEqual(calls.sort(), ['lab.get_task_status', 'lab.intake']);
+  const intake = nodeByName('Create task in PostgreSQL').parameters;
+  assert.match(intake.query, /'telegram-primary'/);
+  assert.match(intake.query, /'update_id'\)::bigint/);
+  assert.deepEqual(JSON.parse(evaluate(intake.options.queryReplacement, {
+    update_id: 7, envelope: { objective: "quote ' and comma ," }, extra: 'ignored',
+  }, {})), { update_id: 7, envelope: { objective: "quote ' and comma ," } });
+});
+
+test('duplicate acknowledgement returns the existing ID without claiming new work', () => {
+  const text = nodeByName('Send Telegram response /new').parameters.text;
+  const reply = evaluate(text, { created: false, task_id: 'existing-id' }, {});
+  assert.match(reply, /already processed/);
+  assert.match(reply, /existing-id/);
+  assert.doesNotMatch(reply, /Task accepted/);
+});
+
+test('unsupported task types fail before envelope creation', () => {
+  assert.throws(() => runCodeNode('Build and validate task envelope', {
+    update_id: 7, objective: 'Example', task_type: 'qa',
+  }), /Unsupported task type/);
 });
 
 test('workflow export remains inactive', () => {
@@ -167,7 +255,7 @@ test('valid /new command produces a valid normalized input', () => {
 
 test('valid /code command routes through validated coding envelope creation', () => {
   const update = structuredClone(authorizedUpdate);
-  update.message.text = '/code@LabBot Add a bounded feature';
+  update.message.text = '/code Add a bounded feature';
   const parsed = runCodeNode('Validate /new command', update);
   assert.deepEqual(JSON.parse(JSON.stringify(parsed.json)), {
     valid: true,
