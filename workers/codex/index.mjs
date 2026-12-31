@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { diagnostic } from './diagnostics.mjs';
 import { artifacts } from './artifacts.mjs';
 import { check, execute, operator, scope, submit } from './worker.mjs';
 import { cleanEnv, generate, validate } from './sandbox.mjs';
@@ -67,9 +68,14 @@ try {
           );
   console.log(JSON.stringify(result, null, 2));
   if (worker && result.status !== 'succeeded') process.exitCode = 2;
-} catch {
-  console.error('Stopped. Check task and lease state before any further action.');
+} catch (error) {
+  console.error(JSON.stringify({ error: diagnostic(error, 'LAUNCH') }));
   process.exitCode = 1;
 } finally {
-  await db?.end();
+  try {
+    await db?.end();
+  } catch {
+    console.error('Database disconnect failed. Verify quarantine.');
+    process.exitCode = 1;
+  }
 }

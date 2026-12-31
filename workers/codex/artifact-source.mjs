@@ -1,4 +1,5 @@
 import { parse } from 'acorn';
+import { failure } from './diagnostics.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -95,8 +96,16 @@ function inspectSource(source, tests) {
 
 export function inspectFiles(files) {
   check(Object.keys(files).sort().join(',') === 'module,tests');
-  inspectSource(files.module, false);
-  inspectSource(files.tests, true);
+  try {
+    inspectSource(files.module, false);
+  } catch {
+    throw failure('MODULE_SCAN');
+  }
+  try {
+    inspectSource(files.tests, true);
+  } catch {
+    throw failure('TEST_SCAN');
+  }
 }
 
 function git(cwd, args, input) {

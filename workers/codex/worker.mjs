@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { diagnostic, failure } from './diagnostics.mjs';
 
 export const objective =
   'Implement a pure JavaScript function that validates HTTPS portfolio project URLs. Include unit tests. Do not modify existing files, access GitHub or deploy anything.';
@@ -114,7 +115,11 @@ export async function execute({
     ...(signal ? [signal] : []),
   ]);
   stop.throwIfAborted();
-  await db.query('BEGIN');
+  try {
+    await db.query('BEGIN');
+  } catch {
+    throw failure('CLAIM');
+  }
   let claim, plan;
   try {
     const result = await db.query('SELECT lab_local.claim($1,$2) AS receipt', [id, digest]);
@@ -125,9 +130,13 @@ export async function execute({
     if (plan.retention) check(artifacts);
     stop.throwIfAborted();
     await db.query('COMMIT');
-  } catch (error) {
-    await db.query('ROLLBACK');
-    throw error;
+  } catch {
+    try {
+      await db.query('ROLLBACK');
+    } catch {
+      /* Connection may already be gone. */
+    }
+    throw failure('CLAIM');
   }
 
   const keys = [id, claim.fence];
@@ -146,14 +155,18 @@ export async function execute({
     });
   }, heartbeatMs);
   let status = 'failed';
+  let stage = 'PREPARE';
+  let problem;
   let staged;
   try {
     await renew();
     stop.throwIfAborted();
     if (plan.retention) await artifacts.prepare(plan);
     stop.throwIfAborted();
+    stage = 'GENERATE';
     const files = await generate(stop, plan.retention);
     stop.throwIfAborted();
+    stage = 'OUTPUT_SHAPE';
     check(Object.keys(files).sort().join(',') === 'module,tests');
     for (const value of Object.values(files)) {
       check(
@@ -164,25 +177,38 @@ export async function execute({
       );
     }
     Object.freeze(files);
+    stage = 'INSPECT';
     if (plan.retention) await artifacts.inspect(plan, files);
     stop.throwIfAborted();
+    stage = 'VALIDATE';
     const evidence = await validate(files, stop);
     stop.throwIfAborted();
+    stage = 'PACKAGE';
     if (plan.retention) staged = await artifacts.stage(plan, claim.fence, files, evidence);
     stop.throwIfAborted();
     status = 'succeeded';
-  } catch {
-    // Never persist model text, subprocess output or exception details.
+  } catch (error) {
+    problem = diagnostic(error, stage);
   } finally {
     clearInterval(timer);
     await pending;
   }
+  async function discard() {
+    try {
+      await artifacts.discard(staged);
+    } catch {
+      throw failure('DISCARD');
+    }
+  }
   if (staged && stop.aborted) {
-    await artifacts.discard(staged);
+    await discard();
     staged = undefined;
   }
-  controller.signal.throwIfAborted();
-  if (stop.aborted) status = signal?.aborted ? 'cancelled' : 'timed_out';
+  if (controller.signal.aborted) throw failure('LEASE');
+  if (stop.aborted) {
+    status = signal?.aborted ? 'cancelled' : 'timed_out';
+    problem = diagnostic(null, signal?.aborted ? 'CANCELLED' : 'DEADLINE');
+  }
   const result = {
     schema_version: '1.0',
     task_id: id,
@@ -194,15 +220,28 @@ export async function execute({
   };
   // An ambiguous commit leaves a sealed, invisible package until expiry.
   if (staged && status === 'succeeded') result.artifacts = [staged.reference];
-  const completion = await db.query('SELECT lab.complete_task($1,session_user::text,$2,$3) AS ok', [
-    ...keys,
-    JSON.stringify(result),
-  ]);
-  if (completion.rows[0]?.ok !== true) {
-    if (staged) await artifacts.discard(staged);
-    throw new Error('Completion denied');
+  if (problem) result.error = problem;
+  let accepted;
+  try {
+    const completion = await db.query('SELECT lab.complete_task($1,session_user::text,$2,$3) AS ok', [
+      ...keys,
+      JSON.stringify(result),
+    ]);
+    accepted = completion.rows[0]?.ok;
+  } catch {
+    throw failure('COMPLETION_UNKNOWN');
   }
+  if (accepted === false) {
+    if (staged) await discard();
+    throw failure('COMPLETION_DENIED');
+  }
+  if (accepted !== true) throw failure('COMPLETION_UNKNOWN');
+  if (problem) return { id, status, error: problem };
   if (!staged) return { id, status };
-  await artifacts.confirm(staged);
+  try {
+    await artifacts.confirm(staged);
+  } catch {
+    throw failure('RECEIPT');
+  }
   return { id, status, artifact: staged.reference };
 }

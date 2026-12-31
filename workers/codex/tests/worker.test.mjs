@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { execute, review, objective, scope } from '../worker.mjs';
-import { cleanEnv } from '../sandbox.mjs';
+import { cleanEnv, readResponse } from '../sandbox.mjs';
+import { diagnostic, failure } from '../diagnostics.mjs';
+import { inspectFiles } from '../artifact-source.mjs';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
 const id = '814c0022-7bae-4b5f-b55c-7bdd87e82a0c';
 const base = '1'.repeat(40);
@@ -111,7 +116,7 @@ test('wrong claim rolls back before generation', async () => {
     { expiry: expiry + 1 },
   ]) {
     const f = fixture({ receipt });
-    await assert.rejects(execute(f));
+    await assert.rejects(execute(f), { message: 'CODING_CLAIM' });
     assert.equal(f.calls.at(-1).sql, 'ROLLBACK');
   }
 });
@@ -120,6 +125,7 @@ test('failed renewal interrupts generation and suppresses completion', async () 
   const f = fixture({ renew: () => ++renewals === 1 });
   await assert.rejects(
     execute({ ...f, heartbeatMs: 5, generate: (signal) => wait(500, null, { signal }) }),
+    { message: 'CODING_LEASE' },
   );
   assert.equal(renewals, 2);
   assert.ok(!f.calls.some((c) => c.sql.includes('complete_task')));
@@ -132,6 +138,7 @@ test('deadline and stale completion fail closed', async () => {
     generate: (signal) => wait(500, null, { signal }),
   });
   assert.equal(result.status, 'timed_out');
+  assert.equal(result.error.code, 'CODING_DEADLINE');
   assert.deepEqual(f.calls.at(-1).args.slice(0, 2), [id, '1']);
   await assert.rejects(execute(fixture({ complete: false })));
 });
@@ -152,6 +159,7 @@ test('invalid artifacts never reach validation or persisted output', async () =>
       },
     });
     assert.equal(result.status, 'failed');
+    assert.equal(result.error.code, 'CODING_OUTPUT_SHAPE');
     assert.equal(ran, false);
     assert.ok(!JSON.stringify(f.calls).includes('secret'));
   }
@@ -225,7 +233,7 @@ test('fenced commit anchors only an opaque reference before confirmation', async
 });
 test('stale fence or cancellation discards package, ambiguous commit stays invisible', async () => {
   const stale = retainingFixture({ complete: false });
-  await assert.rejects(execute(stale));
+  await assert.rejects(execute(stale), { message: 'CODING_COMPLETION_DENIED' });
   assert.deepEqual(stale.requests, ['inspect', 'stage', 'discard']);
   const cancelled = retainingFixture();
   const ctrl = new AbortController();
@@ -237,13 +245,14 @@ test('stale fence or cancellation discards package, ambiguous commit stays invis
   assert.equal((await execute({ ...cancelled, signal: ctrl.signal })).status, 'cancelled');
   assert.deepEqual(cancelled.requests, ['inspect', 'stage', 'discard']);
   assert.equal(JSON.parse(cancelled.calls.at(-1).args[2]).artifacts, undefined);
+  assert.equal(JSON.parse(cancelled.calls.at(-1).args[2]).error.code, 'CODING_CANCELLED');
   const uncertain = retainingFixture();
   const query = uncertain.db.query.bind(uncertain.db);
   uncertain.db.query = async (sql, args) => {
     if (sql.includes('complete_task')) throw Error('response lost');
     return query(sql, args);
   };
-  await assert.rejects(execute(uncertain));
+  await assert.rejects(execute(uncertain), { message: 'CODING_COMPLETION_UNKNOWN' });
   assert.deepEqual(uncertain.requests, ['inspect', 'stage']);
 });
 test('scan, validation and storage faults never attach content or a success receipt', async () => {
@@ -258,5 +267,84 @@ test('scan, validation and storage faults never attach content or a success rece
     assert.ok(!f.requests.includes('confirm'));
     assert.ok(!JSON.stringify(f.calls).includes('fixture secret'));
     assert.equal(JSON.parse(f.calls.at(-1).args[2]).artifacts, undefined);
+  }
+});
+
+test('untrusted diagnostics cannot inject codes, details or retry instructions', async () => {
+  const poison = new Proxy(
+    {},
+    {
+      get() {
+        throw Error('must not inspect');
+      },
+    },
+  );
+  assert.deepEqual(diagnostic(poison, 'CANARY'), { code: 'CODING_UNKNOWN', retryable: false });
+  assert.equal(diagnostic(failure('CANARY'), 'CLAIM').code, 'CODING_UNKNOWN');
+  for (const [name, code] of Object.entries({
+    prepare: 'PREPARE',
+    generate: 'GENERATE',
+    inspect: 'INSPECT',
+    validate: 'VALIDATE',
+    stage: 'PACKAGE',
+  })) {
+    const f = retainingFixture();
+    const fault = async () => {
+      throw {
+        code: 'CODING_RECEIPT',
+        message: 'CANARY',
+        retryable: true,
+        stderr: 'CANARY',
+        cause: poison,
+      };
+    };
+    if (name === 'generate' || name === 'validate') f[name] = fault;
+    else f.artifacts[name] = fault;
+    const result = await execute(f);
+    const saved = JSON.parse(f.calls.at(-1).args[2]);
+    assert.deepEqual(result.error, { code: 'CODING_' + code, retryable: false });
+    assert.deepEqual(saved.error, result.error);
+    assert.ok(!JSON.stringify([result, saved]).includes('CANARY'));
+    assert.equal(saved.artifacts, undefined);
+    assert.equal(f.calls.filter((c) => c.sql.includes('complete_task')).length, 1);
+  }
+});
+
+test('missing, oversized and malformed responses are distinct from source rejection', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'lab-diagnostic-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const output = path.join(dir, 'response.json');
+  for (const [input, code] of [
+    [null, 'OUTPUT_READ'],
+    ['x'.repeat(98305), 'OUTPUT_READ'],
+    ['CANARY', 'OUTPUT_JSON'],
+    [JSON.stringify({ module: 'export const ok=true;', tests: '// CANARY' }), 'TEST_SCAN'],
+  ]) {
+    if (input !== null) await writeFile(output, input);
+    const f = retainingFixture();
+    f.generate = () => readResponse(output);
+    f.artifacts.inspect = (_, files) => inspectFiles(files);
+    assert.deepEqual((await execute(f)).error, { code: 'CODING_' + code, retryable: false });
+    assert.ok(!JSON.stringify(f.calls).includes('CANARY'));
+  }
+});
+
+test('uncertain completion and missing receipt do not cause a second completion or discard', async () => {
+  for (const code of ['COMPLETION_UNKNOWN', 'RECEIPT']) {
+    const f = retainingFixture();
+    const query = f.db.query;
+    f.db.query = async (sql, args) => {
+      const result = await query(sql, args);
+      return code === 'COMPLETION_UNKNOWN' && sql.includes('complete_task') ? { rows: [] } : result;
+    };
+    f.artifacts.confirm = async () => {
+      throw Error('CANARY');
+    };
+    await assert.rejects(execute(f), { message: 'CODING_' + code });
+    assert.equal(f.calls.filter((c) => c.sql.includes('complete_task')).length, 1);
+    assert.ok(!f.requests.includes('discard'));
+    const record = JSON.parse(f.calls.at(-1).args[2]);
+    assert.equal(record.status, 'succeeded');
+    assert.equal(record.error, undefined);
   }
 });

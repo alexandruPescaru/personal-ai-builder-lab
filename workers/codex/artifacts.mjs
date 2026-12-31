@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { failure } from './diagnostics.mjs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -151,8 +152,13 @@ export function artifacts({ repo = root, vault = windowsVault(), clock = now } =
       };
       const bytes = Buffer.from(JSON.stringify(bundle));
       check(bytes.length <= retention.maxBundleBytes);
-      const { size_bytes, sha256 } = await vault({ op: 'stage', id, payload: bytes.toString('base64') });
-      check(sha.test(sha256) && Number.isSafeInteger(size_bytes) && size_bytes > 0);
+      let size_bytes, sha256;
+      try {
+        ({ size_bytes, sha256 } = await vault({ op: 'stage', id, payload: bytes.toString('base64') }));
+        check(sha.test(sha256) && Number.isSafeInteger(size_bytes) && size_bytes > 0);
+      } catch {
+        throw failure('VAULT_WRITE');
+      }
       return {
         id,
         task,

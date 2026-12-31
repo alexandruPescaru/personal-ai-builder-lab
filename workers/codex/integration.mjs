@@ -15,7 +15,8 @@ process.env = { ...cleanEnv(), DOCKER_HOST: dockerHost };
 
 const source = fileURLToPath(new URL('../../', import.meta.url));
 const box = 'lab-b-' + randomUUID();
-const local = process.argv.includes('--local');
+const rejectSource = process.argv.includes('--failure');
+const local = rejectSource || process.argv.includes('--local');
 const retain = local || process.argv.includes('--artifacts');
 let fixture;
 exec(
@@ -364,6 +365,7 @@ try {
   };
   const generate = async () => {
     calls++;
+    if (rejectSource) return { ...sample, module: '/* synthetic-canary */ process.exit(1)' };
     return sample;
   };
   await assert.rejects(
@@ -371,6 +373,7 @@ try {
       { module: 'export const isValidPortfolioUrl=()=>true', tests: 'process.exit(0)' },
       new AbortController().signal,
     ),
+    { message: 'CODING_INDEPENDENT_SUITE' },
   );
   if (retain) {
     for (const tests of [
@@ -378,12 +381,15 @@ try {
       "import test from 'node:test';test.skip('fake',()=>{})",
       "import test from 'node:test';test.todo('fake')",
     ])
-      await assert.rejects(validate({ ...sample, tests }, new AbortController().signal));
+      await assert.rejects(validate({ ...sample, tests }, new AbortController().signal), {
+        message: 'CODING_GENERATED_SUITE',
+      });
   }
   const result = await session(worker, (db) =>
     execute({ db, id, base, digest: plan.digest, generate, validate, artifacts: store }),
   );
-  assert.equal(result.status, 'succeeded');
+  const expectedStatus = rejectSource ? 'failed' : 'succeeded';
+  assert.equal(result.status, expectedStatus);
   assert.equal(calls, 1);
   assert.throws(
     () => sql('SELECT lab_local.claim(' + q(id) + ',' + q(plan.digest) + ')', worker),
@@ -392,7 +398,7 @@ try {
   if (local) {
     assert.equal(
       sql('SELECT status,attempt_count FROM lab.tasks WHERE task_id=' + q(id)),
-      'succeeded|1',
+      expectedStatus + '|1',
     );
   } else {
     activate('intake');
@@ -414,7 +420,15 @@ try {
     assert.equal(sql('SELECT is_open FROM lab.runtime_control'), 'f');
     console.log('Disabled local policy rejected submission; runtime closed');
   }
-  if (retain) {
+  if (rejectSource) {
+    assert.deepEqual(saved.error, { code: 'CODING_MODULE_SCAN', retryable: false });
+    assert.deepEqual(result.error, saved.error);
+    assert.equal(saved.artifacts, undefined);
+    assert.ok(!JSON.stringify([saved, result]).includes('synthetic-canary'));
+    assert.deepEqual(fs.readdirSync(fixture.folder), ['access.lock']);
+    console.log('Fenced failure retained only a safe diagnostic and no package');
+  } else if (retain) {
+    assert.equal(saved.error, undefined);
     assert.deepEqual(saved.artifacts, [result.artifact]);
     assert.ok(!JSON.stringify(saved).includes('export function'));
     const { uri, sha256 } = saved.artifacts[0];
