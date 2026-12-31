@@ -43,6 +43,17 @@ function setup(t) {
 }
 const win = { skip: process.platform !== 'win32' };
 
+test('vault failures are distinguished from package construction without leaking details', async (t) => {
+  const f = setup(t);
+  const store = artifacts({
+    ...f,
+    vault: async () => {
+      throw Error('CANARY');
+    },
+  });
+  await assert.rejects(store.stage(f.plan, '1', files, evidence), { message: 'CODING_VAULT_WRITE' });
+});
+
 test('rejects suspicious input and indirect imports before testing', () => {
   inspectFiles(files);
   for (const module of [

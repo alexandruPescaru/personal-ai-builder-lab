@@ -4,6 +4,7 @@ import { mkdtemp, readFile, lstat, rm, copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { check, limits, objective } from './worker.mjs';
+import { failure } from './diagnostics.mjs';
 
 export const dockerHost =
   process.platform === 'win32' ? 'npipe:////./pipe/docker_engine' : 'unix:///var/run/docker.sock';
@@ -68,6 +69,7 @@ export async function generate(signal, retention) {
       (retention
         ? ' Use printable ASCII and LF only. No imports in the implementation. Use static imports and direct test() calls in the tests. Use reserved example domains only. Do not include personal data, secrets, email addresses, or credential strings. The independent suite covers userinfo.'
         : '');
+    const deadline = AbortSignal.timeout(140000);
     await run(
       'codex.exe',
       [
@@ -90,13 +92,29 @@ export async function generate(signal, retention) {
         prompt,
       ],
       cwd,
-      AbortSignal.any([signal, AbortSignal.timeout(140000)]),
-    );
-    const stat = await lstat(output);
-    check(stat.isFile() && stat.nlink === 1 && stat.size <= 98304);
-    return JSON.parse(await readFile(output, 'utf8'));
+      AbortSignal.any([signal, deadline]),
+    ).catch(() => {
+      throw failure(deadline.aborted ? 'MODEL_TIMEOUT' : 'MODEL_PROCESS');
+    });
+    return await readResponse(output);
   } finally {
     await rm(cwd, { recursive: true, force: true });
+  }
+}
+
+export async function readResponse(output) {
+  let response;
+  try {
+    const stat = await lstat(output);
+    check(stat.isFile() && stat.nlink === 1 && stat.size <= 98304);
+    response = await readFile(output, 'utf8');
+  } catch {
+    throw failure('OUTPUT_READ');
+  }
+  try {
+    return JSON.parse(response);
+  } catch {
+    throw failure('OUTPUT_JSON');
   }
 }
 
@@ -189,7 +207,7 @@ export async function validate(files, signal) {
       const { passed } = JSON.parse(report);
       check(Number.isSafeInteger(passed) && passed > 0 && (!count || passed === count));
       counts.push(passed);
-    } catch (error) {
+    } catch {
       try {
         execFileSync('docker', ['--host', dockerHost, 'rm', '-f', name], {
           env: cleanEnv(),
@@ -197,7 +215,7 @@ export async function validate(files, signal) {
           timeout: 5000,
         });
       } catch {}
-      throw error;
+      throw failure(count ? 'INDEPENDENT_SUITE' : 'GENERATED_SUITE');
     }
   }
   return { independent: counts[0], generated: counts[1] };
