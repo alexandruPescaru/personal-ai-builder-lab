@@ -359,13 +359,17 @@ try {
   let calls = 0;
   const sample = {
     module:
-      "export function isValidPortfolioUrl(x){try{const u=new URL(x);return typeof x==='string' && /^https:\\/\\/[^/]/i.test(x) && !u.username && !u.password}catch{return false}}",
+      "export function isValidPortfolioUrl(x){try{const u=new URL(x);return typeof x==='string' && /^https:\\/\\/[^/]/i.test(x) && u.username === '' && u.password === ''}catch{return false}}",
     tests:
       "import test from 'node:test';import assert from 'node:assert/strict';import {isValidPortfolioUrl as f} from './validate-project-url.mjs';test('url',()=>assert.equal(f('https://example.org'),true))",
   };
   const generate = async () => {
     calls++;
-    if (rejectSource) return { ...sample, module: '/* synthetic-canary */ process.exit(1)' };
+    if (rejectSource)
+      return {
+        ...sample,
+        module: "export const probe = u => u.password === '' && (u.password = 'synthetic-canary');",
+      };
     return sample;
   };
   await assert.rejects(

@@ -41,8 +41,11 @@ function inspectSource(source, tests) {
   check(
     typeof source === 'string' && source.trim() && Buffer.byteLength(source) <= retention.maxFileBytes,
   );
-  screen(source);
+  check(!/[^\x20-\x7e\n]/.test(source));
   const tree = parse(source, { sourceType: 'module', ecmaVersion: 2023 });
+  // Keep the original bytes for validation, hashing and review. Only the
+  // whole-source credential scan needs to distinguish equality from assignment.
+  const scan = source.split('');
   const required = new Set(
     tests ? ['node:test', 'node:assert/strict', './validate-project-url.mjs'] : [],
   );
@@ -51,6 +54,19 @@ function inspectSource(source, tests) {
   while (todo.length) {
     const part = todo.pop();
     if (!part || typeof part !== 'object') continue;
+    if (
+      part.type === 'BinaryExpression' &&
+      (part.operator === '===' || part.operator === '==') &&
+      part.left.type === 'MemberExpression' &&
+      !part.left.computed &&
+      part.left.property.name === 'password' &&
+      part.right.type === 'Literal' &&
+      part.right.value === ''
+    ) {
+      const gap = source.slice(part.left.end, part.right.start);
+      // Never mask comments or strings that merely resemble a comparison.
+      if (gap.trim() === part.operator) scan[part.left.end + gap.indexOf('=')] = '!';
+    }
     check(
       ![
         'ImportExpression',
@@ -81,6 +97,7 @@ function inspectSource(source, tests) {
       check(Number.isSafeInteger(part.property.value));
     todo.push(...Object.values(part));
   }
+  screen(scan.join(''));
   check(!required.size);
   if (tests) {
     check(
