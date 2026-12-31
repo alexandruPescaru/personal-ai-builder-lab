@@ -54,6 +54,47 @@ test('vault failures are distinguished from package construction without leaking
   await assert.rejects(store.stage(f.plan, '1', files, evidence), { message: 'CODING_VAULT_WRITE' });
 });
 
+test('empty password comparisons pass in both modules and tests without altering the diff', (t) => {
+  const { repo, base } = setup(t);
+  const module = "export const valid = u => u.username === '' && u.password === '';\n";
+  const tests =
+    files.tests + '\ntest("empty", () => assert.ok(new URL("https://example.org").password===""));';
+  const patch = checkedPatch(repo, base, { module, tests });
+  assert.ok(patch.includes('+' + module));
+  assert.ok(
+    patch.includes('+test("empty", () => assert.ok(new URL("https://example.org").password===""));'),
+  );
+  for (const expression of ["u.password == ''", 'url.password\n  === ""', "u.password !== ''"]) {
+    inspectFiles({ ...files, module: 'export const valid = u => ' + expression + ';' });
+  }
+});
+
+test('an empty comparison never exempts a credential elsewhere or in inert text', () => {
+  const safe = "const empty = u.password === '';\n";
+  for (const snippet of [
+    'u.password = "synthetic";',
+    'u.password = "";',
+    'const password = "synthetic";',
+    'const config = {"password": "synthetic"};',
+    'u.password === "synthetic";',
+    'u.password === "" + "synthetic";',
+    'u.token === "";',
+    'const config = {api_key: "synthetic"};',
+    '// password = synthetic',
+    '// u.password === ""',
+    'const text = "u.password === \'\'";',
+    'const text = "pass\\u0077ord=synthetic";',
+    'const text = "https://user:synthetic@example.org";',
+  ]) {
+    assert.throws(() => inspectFiles({ ...files, module: safe + snippet }), {
+      message: 'CODING_MODULE_SCAN',
+    });
+    assert.throws(() => inspectFiles({ ...files, tests: files.tests + '\n' + safe + snippet }), {
+      message: 'CODING_TEST_SCAN',
+    });
+  }
+});
+
 test('rejects suspicious input and indirect imports before testing', () => {
   inspectFiles(files);
   for (const module of [
