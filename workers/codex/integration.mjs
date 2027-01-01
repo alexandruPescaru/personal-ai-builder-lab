@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { operator, execute, objective, scope, submit } from './worker.mjs';
 import { validate, cleanEnv, dockerHost } from './sandbox.mjs';
 import { artifacts } from './artifacts.mjs';
-import { disposable } from './fixtures.mjs';
+import { disposable, exerciseDelivery } from './fixtures.mjs';
 
 // Ignore remote Docker contexts and all operator/worker connection settings.
 process.env = { ...cleanEnv(), DOCKER_HOST: dockerHost };
@@ -360,8 +360,6 @@ try {
   const sample = {
     module:
       "export function isValidPortfolioUrl(x){try{const u=new URL(x);return typeof x==='string' && /^https:\\/\\/[^/]/i.test(x) && u.username === '' && u.password === ''}catch{return false}}",
-    tests:
-      "import test from 'node:test';import assert from 'node:assert/strict';import {isValidPortfolioUrl as f} from './validate-project-url.mjs';test('url',()=>assert.equal(f('https://example.org'),true))",
   };
   const generate = async () => {
     calls++;
@@ -386,7 +384,7 @@ try {
       "import test from 'node:test';test.todo('fake')",
     ])
       await assert.rejects(validate({ ...sample, tests }, new AbortController().signal), {
-        message: 'CODING_GENERATED_SUITE',
+        message: 'CODING_TRUSTED_SUITE',
       });
   }
   const result = await session(worker, (db) =>
@@ -425,7 +423,7 @@ try {
     console.log('Disabled local policy rejected submission; runtime closed');
   }
   if (rejectSource) {
-    assert.deepEqual(saved.error, { code: 'CODING_MODULE_SCAN', retryable: false });
+    assert.deepEqual(saved.error, { code: 'CODING_MODULE_SENSITIVE', retryable: false });
     assert.deepEqual(result.error, saved.error);
     assert.equal(saved.artifacts, undefined);
     assert.ok(!JSON.stringify([saved, result]).includes('synthetic-canary'));
@@ -442,12 +440,23 @@ try {
     assert.equal(view.task, id);
     assert.equal(view.source, local ? 'operator-local' : 'telegram-primary');
     assert.equal(view.tests.independent, 14);
-    assert.equal(view.tests.generated, 1);
+    assert.equal(view.tests.trusted, 3);
     assert.equal(view.fence, sql('SELECT claimed_fence FROM lab_local.delivery'));
     assert.equal(fixture.git('status', '--porcelain'), '');
-    await store.decide(artifactId, sha256, 'revise');
-    await assert.rejects(store.read(artifactId, sha256));
-    console.log('Encrypted reference, sealed diff, offline review and revision request passed');
+    if (local) {
+      await store.decide(artifactId, sha256, 'accept');
+      const cleanups = [];
+      try {
+        await exerciseDelivery({ after: fn => cleanups.push(fn) }, () => store.read(artifactId, sha256), validate);
+        console.log('Accepted receipt, disposable project, isolated retest, local push and simulated draft passed');
+      } finally {
+        for (const cleanup of cleanups) cleanup();
+      }
+    } else {
+      await store.decide(artifactId, sha256, 'revise');
+      await assert.rejects(store.read(artifactId, sha256));
+      console.log('Encrypted reference, sealed diff, offline review and revision request passed');
+    }
   } else assert.equal(saved.artifacts, undefined);
   console.log('Disposable intake, approval, exclusive claim, tests and status passed');
 } finally {

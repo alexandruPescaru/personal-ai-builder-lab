@@ -10,7 +10,7 @@ that path with synthetic input only. Telegram still issues the original envelope
 
 Windows, PowerShell 7, Git and the current user's DPAPI profile are required.
 Before generation the worker checks the pinned base, private directory, capacity
-and encryption round trip. It accepts two ASCII source strings up to 32 KiB each.
+and encryption round trip. The model returns one ASCII module up to 32 KiB. The host supplies three fixed tests and separately runs 14 independent cases. The approval digest binds the harness hash. Earlier digests and packages require the matching older worker for review. Finish or expire them before upgrading.
 A conservative syntax and sensitive-text filter can miss secrets or reject valid
 code. Keep real data out of this exercise. Generated code runs only in the
 disposable validator. Review the diff as untrusted text.
@@ -78,13 +78,37 @@ Run `npm --prefix workers/codex test`, then both
 README. The second integration path uses a throwaway Git base and separate
 random Windows test vault. Neither integration command invokes a model.
 
-## B.6 proposal
 
-Keep lab infrastructure and orchestration on the lab's existing review path.
-Give each independent idea or experiment a sibling directory
-`projects/<slug>/` outside the lab checkout and its own Git repository.
-Use task branches from protected `dev`, then a human-reviewed release PR from
-`dev` to protected `release`. Publish only from approved release commits.
-Require separate authorization for each target, base, write and deployment.
-Keep project code out of lab main. B.5 creates no project repositories, branch
-rules or promotion mechanism.
+## B.6 and B.7 | Portfolio delivery
+
+Only alexandruPescaru/apescaru.com on dev is supported. This exercise adds
+the validator and predefined test under acceptance/. It cannot change existing
+pages or integrate the validator into a build. Extending the objective, paths,
+or target requires a reviewed lab change. Keep GH_TOKEN out of worker sessions.
+
+Use a separate private Windows terminal at the trusted lab root after acceptance.
+Supply a short-lived GH_TOKEN via a secret manager scoped to the portfolio only.
+Preview needs contents read. Draft needs contents and pull requests write.
+Check repository CI and publishing triggers before approving any push.
+Obtain the exact portfolio dev SHA independently. The artifact's lab base
+and this target commit are separate pins. Use the same receipt as offline review.
+
+```text
+node workers/codex/deliver.mjs apply lab-local:<uuid> <sha256> <dev-sha>
+node workers/codex/deliver.mjs draft lab-local:<uuid> <sha256> <dev-sha>
+```
+
+Both commands display the verified diff and require typed authorization for
+the target, base and artifact. Each fetches dev into a temporary Git repository,
+reserves the entire acceptance subtree, applies the patch to the pinned index,
+checks out only the additions, compares bytes and reruns the isolated suites.
+No project scripts run. The temporary directory is removed on exit. Preview
+stops there. Draft requires another confirmation including the resulting commit,
+rechecks acceptance and remote refs, creates a new digest-derived task branch
+and requests a draft PR to dev. Push and PR creation are separate operations.
+On interruption check the displayed branch, PR and base before any retry.
+A stale base or expired receipt can leave a branch without a PR. Have a human
+inspect and close stale drafts or remove abandoned branches. Never force an
+update. Clear the token and check for leftover lab-project-* directories.
+Require human review and manual merge. Promotion to release and any deployment
+are separate decisions. No live portfolio write is part of the fixture tests.

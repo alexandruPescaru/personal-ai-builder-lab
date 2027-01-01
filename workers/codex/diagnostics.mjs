@@ -16,7 +16,7 @@ const stages = new Set([
   'TEST_SCAN',
   'VALIDATE',
   'INDEPENDENT_SUITE',
-  'GENERATED_SUITE',
+  'TRUSTED_SUITE',
   'PACKAGE',
   'VAULT_WRITE',
   'DISCARD',
@@ -26,6 +26,10 @@ const stages = new Set([
   'CANCELLED',
   'DEADLINE',
 ]);
+for (const part of ['MODULE', 'TEST']) {
+  for (const reason of ['SENSITIVE', 'CHARSET', 'SYNTAX', 'IMPORT', 'NAME', 'COMPUTED', 'CONSTRUCT'])
+    stages.add(part + '_' + reason);
+}
 const issued = new WeakMap();
 
 function codeFor(stage) {
@@ -41,4 +45,8 @@ export function failure(stage) {
 
 export function diagnostic(error, fallback) {
   return { code: issued.get(error) ?? codeFor(fallback), retryable: false };
+}
+
+export function classified(error, fallback) {
+  return issued.has(error) ? error : failure(fallback);
 }

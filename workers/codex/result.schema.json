@@ -1,9 +1,8 @@
 {
   "type": "object",
   "properties": {
-    "module": { "type": "string" },
-    "tests": { "type": "string" }
+    "module": { "type": "string" }
   },
-  "required": ["module", "tests"],
+  "required": ["module"],
   "additionalProperties": false
 }

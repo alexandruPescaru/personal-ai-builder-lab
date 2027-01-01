@@ -5,15 +5,14 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { artifacts } from '../artifacts.mjs';
 import { hash, inspectFiles, checkedPatch } from '../artifact-source.mjs';
-import { review, scope, objective, retention } from '../worker.mjs';
+import { review, scope, objective, trustedTests, retention } from '../worker.mjs';
 import { disposable } from '../fixtures.mjs';
 
 const files = {
   module: 'export const isValidPortfolioUrl = value => value === "https://example.org";\n',
-  tests:
-    "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport {isValidPortfolioUrl as f} from './validate-project-url.mjs';\ntest('valid',()=>assert.equal(f('https://example.org'),true));",
+  tests: trustedTests,
 };
-const evidence = { generated: 1, independent: 14 };
+const evidence = { trusted: 3, independent: 14 };
 function setup(t) {
   const fixture = disposable();
   t.after(() => fixture.cleanup());
@@ -87,10 +86,10 @@ test('an empty comparison never exempts a credential elsewhere or in inert text'
     'const text = "https://user:synthetic@example.org";',
   ]) {
     assert.throws(() => inspectFiles({ ...files, module: safe + snippet }), {
-      message: 'CODING_MODULE_SCAN',
+      message: 'CODING_MODULE_SENSITIVE',
     });
     assert.throws(() => inspectFiles({ ...files, tests: files.tests + '\n' + safe + snippet }), {
-      message: 'CODING_TEST_SCAN',
+      message: 'CODING_TEST_SENSITIVE',
     });
   }
 });

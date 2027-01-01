@@ -15,14 +15,14 @@ with tmpfs data, no ports, synthetic principals and local trust authentication.
 Only docker exec connects. The database expires after 180 seconds and is
 removed on exit. The script injects fake source strings and never calls Codex.
 It tests the actual migration, grants, optional SQL, review, exclusive delivery,
-renewal, generated and independent suites, fenced completion and intake status.
+renewal, predefined and independent suites, fenced completion and intake status.
 It uses psql in place of the launcher pg client. It does not test the actual bot,
 Windows prompts, model CLI, live gate, watchdog or role handoff timing.
 
 On Windows run `node workers/codex/integration.mjs --local` for the separate
 operator-local path with a throwaway DPAPI vault. This covers duplicate IDs,
 source mismatch, cancellation after quarantine, transaction rollback, claim,
-review and disabling the policy. Use `--artifacts` for the synthetic Telegram
+review and disabling the policy. It also exercises delivery to a temporary Git remote with a simulated draft response. Use `--artifacts` for the synthetic Telegram
 retention regression. Neither option changes the deployed Telegram template.
 Run `pwsh -NoProfile -File workers/codex/tests/launcher.ps1` for mocked prompts,
 argument order and cancellation without launching Node.
@@ -36,7 +36,7 @@ closed fixture. No model or production connection is required.
 
 On exit 2, inspect the launcher's JSON output or the authorized task result
 after quarantine. Failures use the existing optional `error` field, for
-example `{"code":"CODING_MODULE_SCAN","retryable":false}`. Successful results
+example `{"code":"CODING_MODULE_SENSITIVE","retryable":false}`. Successful results
 omit it. On exit 1, check the launcher's error stream. A startup failure,
 lost lease or uncertain completion cannot reliably record a result. Preserve
 only the fixed code in operational notes. Never log subprocess output,
@@ -47,14 +47,21 @@ credentials, generated text, exception messages or stacks.
 | LAUNCH, CLAIM, LEASE | Launcher preflight or connection, claim transaction, lease renewal |
 | PREPARE, GENERATE | Retention preflight, generation workspace or cleanup |
 | MODEL_PROCESS, MODEL_TIMEOUT | CLI invocation or its own time limit |
-| OUTPUT_READ, OUTPUT_JSON, OUTPUT_SHAPE | File access or size, JSON parsing, two-string contract |
+| OUTPUT_READ, OUTPUT_JSON, OUTPUT_SHAPE | File access or size, JSON parsing, module-only contract |
 | INSPECT, MODULE_SCAN, TEST_SCAN | Plan or base verification, implementation filter, test filter |
-| VALIDATE, INDEPENDENT_SUITE, GENERATED_SUITE | Validator or indicated suite, including container and report failures |
+| VALIDATE, INDEPENDENT_SUITE, TRUSTED_SUITE | Validator or indicated suite, including container and report failures |
 | PACKAGE, VAULT_WRITE | Patch and bundle construction, encrypted storage |
 | CANCELLED, DEADLINE | External stop or overall execution budget |
 | DISCARD, COMPLETION_DENIED | Cleanup failure or explicit database refusal |
 | COMPLETION_UNKNOWN, RECEIPT | Missing completion acknowledgement or failed receipt after successful completion |
 | UNKNOWN | Unrecognized internal stage |
+
+Scanner codes start with CODING_MODULE_ or CODING_TEST_. SENSITIVE flags
+credential-like or private text, CHARSET disallowed characters, SYNTAX a
+parse failure, IMPORT an unexpected dependency, NAME a denied identifier,
+COMPUTED a dynamic member lookup and CONSTRUCT disallowed syntax. SCAN is the
+fallback. Inspect the rule with synthetic input before considering a new task.
+Never reissue a generation just to diagnose an earlier rejection.
 
 These are stage indicators. A suite code alone cannot establish that an assertion
 failed. Reconcile the task, fence, result and local receipt before any further

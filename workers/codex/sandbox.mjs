@@ -65,9 +65,9 @@ export async function generate(signal, retention) {
     ];
     const prompt =
       objective +
-      ' Return module and tests as source strings only. Export isValidPortfolioUrl(value) as a boolean predicate. Reject credentials, missing hosts, nonstrings and malformed inputs. Use node:test, node:assert/strict and ./validate-project-url.mjs. No tools, commands or file access.' +
+      ' Return only module source. The host supplies all tests. Export isValidPortfolioUrl(value) as a boolean predicate. Reject credentials, missing hosts, nonstrings and malformed inputs. Require an explicit https:// prefix followed by a host. No tools, commands or file access.' +
       (retention
-        ? ' Use printable ASCII and LF only. No imports in the implementation. Use static imports and direct test() calls in the tests. Use reserved example domains only. Do not include personal data, secrets, email addresses, or credential strings. The independent suite covers userinfo.'
+        ? ' Use printable ASCII and LF only. No imports in the implementation. Use reserved example domains only. Do not include personal data, secrets, email addresses, or credential strings. The independent suite covers userinfo.'
         : '');
     const deadline = AbortSignal.timeout(140000);
     await run(
@@ -161,7 +161,7 @@ export async function validate(files, signal) {
   const counts = [];
   for (const [suite, count] of [
     [independent, cases.length],
-    [files.tests, null],
+    [files.tests, 3],
   ]) {
     const name = 'lab-url-' + randomUUID();
     try {
@@ -215,8 +215,8 @@ export async function validate(files, signal) {
           timeout: 5000,
         });
       } catch {}
-      throw failure(count ? 'INDEPENDENT_SUITE' : 'GENERATED_SUITE');
+      throw failure(!counts.length ? 'INDEPENDENT_SUITE' : 'TRUSTED_SUITE');
     }
   }
-  return { independent: counts[0], generated: counts[1] };
+  return { independent: counts[0], trusted: counts[1] };
 }

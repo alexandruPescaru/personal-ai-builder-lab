@@ -1,5 +1,5 @@
 import { parse } from 'acorn';
-import { failure } from './diagnostics.mjs';
+import { failure, classified } from './diagnostics.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -33,16 +33,19 @@ const deniedNames = new Set([
 ]);
 const sensitive =
   /(?:-----BEGIN [\w ]*PRIVATE KEY|(?:password|passwd|secret|token|api[_-]?key)\s*['"]?\s*[:=]|(?:gh[pousr]_|github_pat_|sk-|AKIA)[\w-]{12,}|[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:postgres(?:ql)?|file):\/\/|[a-z]:\\users\\|\/(?:home|Users)\/|(?:\d[ -]?){12,}|[A-Za-z0-9+/_-]{48,})/i;
-function screen(text) {
-  // Narrow, English-only exercise. Escaped identifiers/literals are screened again below.
-  check(!sensitive.test(text) && !/[^\x20-\x7e\n]/.test(text));
-}
 function inspectSource(source, tests) {
+  const reject = (reason) => { throw failure((tests ? 'TEST_' : 'MODULE_') + reason); };
+  function screen(text) {
+    if (sensitive.test(text)) reject('SENSITIVE');
+    if (/[^\x20-\x7e\n]/.test(text)) reject('CHARSET');
+  }
   check(
     typeof source === 'string' && source.trim() && Buffer.byteLength(source) <= retention.maxFileBytes,
   );
-  check(!/[^\x20-\x7e\n]/.test(source));
-  const tree = parse(source, { sourceType: 'module', ecmaVersion: 2023 });
+  if (/[^\x20-\x7e\n]/.test(source)) reject('CHARSET');
+  let tree;
+  try { tree = parse(source, { sourceType: 'module', ecmaVersion: 2023 }); }
+  catch { reject('SYNTAX'); }
   // Keep the original bytes for validation, hashing and review. Only the
   // whole-source credential scan needs to distinguish equality from assignment.
   const scan = source.split('');
@@ -67,17 +70,15 @@ function inspectSource(source, tests) {
       // Never mask comments or strings that merely resemble a comparison.
       if (gap.trim() === part.operator) scan[part.left.end + gap.indexOf('=')] = '!';
     }
-    check(
-      ![
+    if ([
         'ImportExpression',
         'MetaProperty',
         'ExportAllDeclaration',
         'ThisExpression',
         'TaggedTemplateExpression',
-      ].includes(part.type),
-    );
+      ].includes(part.type)) reject('CONSTRUCT');
     if (part.type === 'ImportDeclaration') {
-      check(required.delete(part.source.value));
+      if (!required.delete(part.source.value)) reject('IMPORT');
       if (part.source.value === 'node:test') {
         const spec = part.specifiers.find(
           (x) => x.type === 'ImportDefaultSpecifier' || x.imported?.name === 'test',
@@ -89,12 +90,12 @@ function inspectSource(source, tests) {
     if (part.type === 'ExportNamedDeclaration') check(!part.source);
     if (part.type === 'Identifier') {
       screen(part.name);
-      check(!deniedNames.has(part.name));
+      if (deniedNames.has(part.name)) reject('NAME');
     }
     if (part.type === 'Literal' && typeof part.value === 'string') screen(part.value);
     if (part.type === 'TemplateElement') screen(part.value.cooked);
     if (part.type === 'MemberExpression' && part.computed)
-      check(Number.isSafeInteger(part.property.value));
+      if (!Number.isSafeInteger(part.property.value)) reject('COMPUTED');
     todo.push(...Object.values(part));
   }
   screen(scan.join(''));
@@ -113,15 +114,12 @@ function inspectSource(source, tests) {
 
 export function inspectFiles(files) {
   check(Object.keys(files).sort().join(',') === 'module,tests');
-  try {
-    inspectSource(files.module, false);
-  } catch {
-    throw failure('MODULE_SCAN');
-  }
-  try {
-    inspectSource(files.tests, true);
-  } catch {
-    throw failure('TEST_SCAN');
+  for (const tests of [false, true]) {
+    try {
+      inspectSource(tests ? files.tests : files.module, tests);
+    } catch (error) {
+      throw classified(error, tests ? 'TEST_SCAN' : 'MODULE_SCAN');
+    }
   }
 }
 

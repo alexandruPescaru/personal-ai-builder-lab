@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { check, limits, objective, retention, review } from './worker.mjs';
+import { check, limits, trustedTests, objective, retention, review } from './worker.mjs';
 import { hash, inspectFiles, checkBase, checkedPatch } from './artifact-source.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -56,7 +56,7 @@ export function windowsVault(fixture = null) {
 
 function metadata(files, patch, evidence) {
   check(
-    Number.isSafeInteger(evidence.generated) && evidence.generated > 0 && evidence.independent === 14,
+    files.tests === trustedTests && evidence.trusted === 3 && evidence.independent === 14,
   );
   return {
     entries: [files.module, files.tests].map((s, i) => ({
@@ -67,7 +67,7 @@ function metadata(files, patch, evidence) {
       sha256: hash(s),
     })),
     patchSha256: hash(patch),
-    tests: { suite: retention.tests, generated: evidence.generated, independent: evidence.independent },
+    tests: { suite: retention.tests, trusted: evidence.trusted, independent: evidence.independent },
     scanner: retention.scanner,
     scan: 'passed',
   };

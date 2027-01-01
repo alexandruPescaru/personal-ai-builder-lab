@@ -104,7 +104,7 @@ function fixture({ receipt = {}, renew = () => true, complete = true } = {}) {
     id,
     base,
     digest,
-    generate: async () => ({ module: 'source', tests: 'tests' }),
+    generate: async () => ({ module: 'source' }),
     validate: async () => {},
   };
 }
@@ -145,8 +145,8 @@ test('deadline and stale completion fail closed', async () => {
 test('invalid artifacts never reach validation or persisted output', async () => {
   for (const files of [
     { module: 'secret', tests: 'x', path: '../x' },
-    { module: 'secret', tests: '' },
-    { module: 'secret', tests: 'a'.repeat(32769) },
+    { module: '' },
+    { module: 'a'.repeat(32769) },
     null,
   ]) {
     const f = fixture();
@@ -318,7 +318,7 @@ test('missing, oversized and malformed responses are distinct from source reject
     [null, 'OUTPUT_READ'],
     ['x'.repeat(98305), 'OUTPUT_READ'],
     ['CANARY', 'OUTPUT_JSON'],
-    [JSON.stringify({ module: 'export const ok=true;', tests: '// CANARY' }), 'TEST_SCAN'],
+    [JSON.stringify({ module: 'export const ok=true;', tests: '// CANARY' }), 'OUTPUT_SHAPE'],
   ]) {
     if (input !== null) await writeFile(output, input);
     const f = retainingFixture();
