@@ -67,7 +67,8 @@ export function targetFor(task) {
   return task.startsWith('Labels ') ? 'review/index.html' : portfolio.file;
 }
 
-export function generateEdits(task, source) {
+export function generateEdits(task, source, cloud = false) {
+  if (cloud) requireOk(process.env.CODEX_API_KEY?.trim(), 'CLI_AUTH');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lab-proposal-'));
   try {
     fs.writeFileSync(path.join(dir, 'schema.json'), JSON.stringify(schema));
@@ -84,7 +85,12 @@ export function generateEdits(task, source) {
       ...features.flatMap(f => ['--disable', f]), '--output-schema','schema.json',
       '--output-last-message','proposal.json','-'];
     try {
-      execFileSync('codex.exe', args, { cwd: dir, env: cleanEnv(), timeout: 150000, input,
+      const env = cleanEnv();
+      if (cloud) {
+        env.CODEX_API_KEY = process.env.CODEX_API_KEY;
+      }
+      execFileSync(process.platform === 'win32' ? 'codex.exe' : 'codex', args, {
+        cwd: dir, env, timeout: 150000, input,
         windowsHide: true, stdio: ['pipe','ignore','pipe'], maxBuffer: 256000 });
     } catch (e) {
       const msg = String(e.stderr);

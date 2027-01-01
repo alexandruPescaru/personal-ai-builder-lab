@@ -176,3 +176,5 @@ runtime access under change control. Restore the backup only through a
 separately approved recovery if database rollback is necessary.
 
 See [managed portfolio tasks](PROJECTS.md) for the separate local project queue, validation, draft PRs and recovery.
+
+See [cloud task activation and recovery](CLOUD.md) for the separate Azure worker and GitHub project adapter.

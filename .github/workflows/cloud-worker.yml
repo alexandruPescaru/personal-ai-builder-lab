@@ -1,0 +1,126 @@
+name: Cloud worker
+on:
+  pull_request:
+    paths:
+      - workers/codex/**
+      - infrastructure/bicep/codex-*.bicep
+      - infrastructure/scripts/*worker-rollout.sh
+      - .github/workflows/cloud-worker.yml
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Reviewed lab commit
+        required: true
+      confirmation:
+        description: Type build-and-plan or approve-worker
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: worker-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: |
+          npm ci --prefix workers/codex --ignore-scripts --no-audit --no-fund
+          npm --prefix workers/codex test
+          bash infrastructure/scripts/test-worker-rollout.sh
+          az bicep build --file infrastructure/bicep/codex-prerequisites.bicep --stdout >/dev/null
+          az bicep build --file infrastructure/bicep/codex-job.bicep --stdout >/dev/null
+          docker build -t lab-codex:check -f workers/codex/cloud/Dockerfile workers/codex
+          docker run --rm --network none lab-codex:check node --check cloud/index.mjs
+          docker run --rm --network none -w /app/cloud lab-codex:check node --input-type=module -e \
+            "import '@azure/identity'; import '@azure/storage-blob'; import '@azure/storage-queue'; import './task.mjs';"
+  image:
+    needs: verify
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner &&
+      github.triggering_actor == github.actor && github.run_attempt == 1 &&
+      github.ref == 'refs/heads/main' && inputs.commit == github.sha &&
+      (inputs.confirmation == 'build-and-plan' || inputs.confirmation == 'approve-worker')
+    environment: worker-image
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: azure/login@814a0cba87cc67bdd2c5cb469183f1dbdad0e045
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - id: push
+        run: |
+          az acr login -n acraibuilderswe234460
+          image="acraibuilderswe234460.azurecr.io/lab-codex:$GITHUB_SHA"
+          docker build -t "$image" -f workers/codex/cloud/Dockerfile workers/codex
+          docker push "$image"
+          digest=$(docker inspect --format='{{index .RepoDigests 0}}' "$image" | cut -d@ -f2)
+          [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Reviewed image $digest" >> "$GITHUB_STEP_SUMMARY"
+  plan:
+    outputs:
+      binding: ${{ steps.review.outputs.binding }}
+    needs: image
+    environment: infrastructure-plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: azure/login@814a0cba87cc67bdd2c5cb469183f1dbdad0e045
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - id: review
+        env:
+          DIGEST: ${{ needs.image.outputs.digest }}
+          IDENTITY: ${{ vars.WORKER_IDENTITY }}
+          URI: ${{ vars.WORKER_SECRET_URI }}
+        run: bash infrastructure/scripts/worker-rollout.sh plan
+  deploy:
+    needs: [image, plan]
+    if: inputs.confirmation == 'approve-worker'
+    environment: infrastructure-deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: azure/login@814a0cba87cc67bdd2c5cb469183f1dbdad0e045
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - env:
+          DIGEST: ${{ needs.image.outputs.digest }}
+          IDENTITY: ${{ vars.WORKER_IDENTITY }}
+          URI: ${{ vars.WORKER_SECRET_URI }}
+          APPROVED: ${{ needs.plan.outputs.binding }}
+        run: bash infrastructure/scripts/worker-rollout.sh deploy
