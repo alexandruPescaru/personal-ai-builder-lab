@@ -3,7 +3,8 @@ on:
   pull_request:
     paths:
       - workers/codex/**
-      - infrastructure/bicep/codex-job.bicep
+      - infrastructure/bicep/codex-*.bicep
+      - infrastructure/scripts/*worker-rollout.sh
       - .github/workflows/cloud-worker.yml
   workflow_dispatch:
     inputs:
@@ -32,7 +33,9 @@ jobs:
           package-manager-cache: false
       - run: |
           npm ci --prefix workers/codex --ignore-scripts --no-audit --no-fund
-          node --test workers/codex/tests/cloud.test.mjs
+          npm --prefix workers/codex test
+          bash infrastructure/scripts/test-worker-rollout.sh
+          az bicep build --file infrastructure/bicep/codex-prerequisites.bicep --stdout >/dev/null
           az bicep build --file infrastructure/bicep/codex-job.bicep --stdout >/dev/null
           docker build -t lab-codex:check -f workers/codex/cloud/Dockerfile workers/codex
           docker run --rm --network none lab-codex:check node --check cloud/index.mjs
@@ -43,7 +46,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner &&
       github.triggering_actor == github.actor && github.run_attempt == 1 &&
-      github.ref == 'refs/heads/project-orchestrator-dev' && inputs.commit == github.sha &&
+      github.ref == 'refs/heads/main' && inputs.commit == github.sha &&
       (inputs.confirmation == 'build-and-plan' || inputs.confirmation == 'approve-worker')
     environment: worker-image
     permissions:
@@ -73,6 +76,8 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "Reviewed image $digest" >> "$GITHUB_STEP_SUMMARY"
   plan:
+    outputs:
+      binding: ${{ steps.review.outputs.binding }}
     needs: image
     environment: infrastructure-plan
     runs-on: ubuntu-latest
@@ -89,14 +94,12 @@ jobs:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      - env:
+      - id: review
+        env:
           DIGEST: ${{ needs.image.outputs.digest }}
           IDENTITY: ${{ vars.WORKER_IDENTITY }}
           URI: ${{ vars.WORKER_SECRET_URI }}
-        run: |
-          test -n "$IDENTITY" && test -n "$URI" || exit 1
-          az deployment group what-if -g rg-aibuilder-dev-swe -f infrastructure/bicep/codex-job.bicep \
-            -p imageDigest="$DIGEST" workerIdentityName="$IDENTITY" keyVaultSecretUri="$URI" --result-format ResourceIdOnly
+        run: bash infrastructure/scripts/worker-rollout.sh plan
   deploy:
     needs: [image, plan]
     if: inputs.confirmation == 'approve-worker'
@@ -119,8 +122,5 @@ jobs:
           DIGEST: ${{ needs.image.outputs.digest }}
           IDENTITY: ${{ vars.WORKER_IDENTITY }}
           URI: ${{ vars.WORKER_SECRET_URI }}
-        run: |
-          test -n "$IDENTITY" && test -n "$URI" || exit 1
-          az deployment group create -g rg-aibuilder-dev-swe -f infrastructure/bicep/codex-job.bicep \
-            -p imageDigest="$DIGEST" workerIdentityName="$IDENTITY" keyVaultSecretUri="$URI" \
-            --mode Incremental --query properties.provisioningState -o tsv
+          APPROVED: ${{ needs.plan.outputs.binding }}
+        run: bash infrastructure/scripts/worker-rollout.sh deploy

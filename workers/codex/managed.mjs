@@ -68,6 +68,7 @@ export function targetFor(task) {
 }
 
 export function generateEdits(task, source, cloud = false) {
+  if (cloud) requireOk(process.env.CODEX_API_KEY?.trim(), 'CLI_AUTH');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lab-proposal-'));
   try {
     fs.writeFileSync(path.join(dir, 'schema.json'), JSON.stringify(schema));
@@ -86,7 +87,6 @@ export function generateEdits(task, source, cloud = false) {
     try {
       const env = cleanEnv();
       if (cloud) {
-        requireOk(process.env.CODEX_API_KEY, 'CLI_AUTH');
         env.CODEX_API_KEY = process.env.CODEX_API_KEY;
       }
       execFileSync(process.platform === 'win32' ? 'codex.exe' : 'codex', args, {

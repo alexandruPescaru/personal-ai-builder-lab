@@ -2,7 +2,7 @@ import { ManagedIdentityCredential } from '@azure/identity';
 import { BlobServiceClient } from '@azure/storage-blob';
 import { QueueClient } from '@azure/storage-queue';
 import { generateEdits } from '../managed.mjs';
-import { processTask } from './task.mjs';
+import { deliverMessage } from './message.mjs';
 
 async function main() {
   const credential = new ManagedIdentityCredential({clientId:process.env.WORKER_CLIENT_ID});
@@ -16,6 +16,7 @@ async function main() {
       if (!(contentLength > 0 && contentLength <= 64000)) throw Error('INPUT_SIZE');
       return (await blob.downloadToBuffer(0,contentLength,{ conditions:{ ifMatch:etag } })).toString();
     },
+    exists: name => blobs.getContainerClient('codex-output').getBlobClient(name).exists(),
     async create(name,data) {
       const blob = blobs.getContainerClient('codex-output').getBlockBlobClient(name);
       try {
@@ -29,11 +30,8 @@ async function main() {
   };
   const [message] = (await queue.receiveMessages({numberOfMessages:1, visibilityTimeout:360})).receivedMessageItems;
   if (!message) return;
-  const id = message.messageText;
-  if (/^[a-f0-9]{64}$/.test(id) && message.dequeueCount <= 2) {
-    const status = await processTask(id,store,(task,source) => generateEdits(task,source,true));
-    console.log(JSON.stringify({id,status}));
-  } else console.error('INVALID_OR_EXHAUSTED');
-  await queue.deleteMessage(message.messageId,message.popReceipt);
+  await deliverMessage(message, store, (task,source) => generateEdits(task,source,true),
+    () => queue.deleteMessage(message.messageId,message.popReceipt),
+    event => console.log(JSON.stringify(event)));
 }
 main().catch(() => { console.error('WORKER_FAILED'); process.exitCode = 1; });
