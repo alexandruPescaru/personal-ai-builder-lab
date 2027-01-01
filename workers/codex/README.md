@@ -174,3 +174,5 @@ Preserve audit rows. Do not requeue reserved UUIDs or drop the guard with
 outstanding reservations. Revert the worker release and revoke lab_local
 runtime access under change control. Restore the backup only through a
 separately approved recovery if database rollback is necessary.
+
+See [managed portfolio tasks](PROJECTS.md) for the separate local project queue, validation, draft PRs and recovery.
