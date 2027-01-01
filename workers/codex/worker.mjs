@@ -9,10 +9,20 @@ export const scope = {
   repository: 'alexandruPescaru/personal-ai-builder-lab',
   base_branch: 'project-orchestrator-dev',
 };
+export const trustedTests = [
+  "import test from 'node:test';",
+  "import assert from 'node:assert/strict';",
+  "import {isValidPortfolioUrl as valid} from './validate-project-url.mjs';",
+  "test('HTTPS project', () => assert.equal(valid('https://example.org/project'), true));",
+  "test('HTTP rejected', () => assert.equal(valid('http://example.org/project'), false));",
+  "test('missing host rejected', () => assert.equal(valid('https://'), false));",
+].join('\n');
+
 export const limits = {
   seconds: 180,
   lease: 60,
   calls: 1,
+  harnessSha256: createHash('sha256').update(trustedTests).digest('hex'),
   image: 'node:20-alpine',
   files: ['acceptance/validate-project-url.mjs', 'acceptance/validate-project-url.test.mjs'],
 };
@@ -22,8 +32,8 @@ export const retention = Object.freeze({
   maxFileBytes: 32768,
   maxBundleBytes: 262144,
   quotaBytes: 16777216,
-  tests: 'portfolio-url-v1',
-  scanner: 'js-local-v1',
+  tests: 'portfolio-url-v2',
+  scanner: 'js-local-v2',
   changes: 'add-only',
 });
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -164,10 +174,11 @@ export async function execute({
     if (plan.retention) await artifacts.prepare(plan);
     stop.throwIfAborted();
     stage = 'GENERATE';
-    const files = await generate(stop, plan.retention);
+    const output = await generate(stop, plan.retention);
     stop.throwIfAborted();
     stage = 'OUTPUT_SHAPE';
-    check(Object.keys(files).sort().join(',') === 'module,tests');
+    check(Object.keys(output).length === 1 && Object.hasOwn(output, 'module'));
+    const files = { module: output.module, tests: trustedTests };
     for (const value of Object.values(files)) {
       check(
         typeof value === 'string' &&
