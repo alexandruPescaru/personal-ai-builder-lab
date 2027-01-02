@@ -6,9 +6,11 @@
   `Branch naming convention`.
 - **Infrastructure validation** builds, lints and compiles Bicep inputs when
   infrastructure files change.
-- **Infrastructure What-If** and **deployment** require their separately
-  configured Azure OIDC identities and GitHub environments. Workflow files
-  alone do not prove that Azure federation is operational.
+- **Infrastructure What-If** runs when the repository owner dispatches it on
+  `main` with the reviewed commit SHA. Pull requests use credential-free
+  infrastructure validation.
+- **Infrastructure What-If** and **deployment** use separate Azure OIDC
+  identities and GitHub environments. Deployment requires human approval.
 
 ## Branch rulesets
 

@@ -1,36 +1,57 @@
 name: Infrastructure What-If
 
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize, ready_for_review]
-    paths:
-      - "infrastructure/bicep/**"
-      - ".github/workflows/infrastructure-what-if.yml"
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Reviewed main commit SHA
+        required: true
+        type: string
 
 permissions:
   contents: read
-  pull-requests: read
 
 concurrency:
-  group: infrastructure-what-if-pr-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: infrastructure-what-if-dev
+  cancel-in-progress: false
 
 jobs:
+  guard:
+    name: Verify plan source
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require owner dispatch on reviewed main
+        env:
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          REVIEWED_SHA: ${{ inputs.commit }}
+          OWNER: ${{ github.repository_owner }}
+          ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          ATTEMPT: ${{ github.run_attempt }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$REF" != refs/heads/main || "$SHA" != "$REVIEWED_SHA" ||
+                "$ACTOR" != "$OWNER" || "$TRIGGERING_ACTOR" != "$ACTOR" ||
+                "$ATTEMPT" != 1 ]]; then
+            echo "The repository owner must start a fresh run on main with the reviewed commit SHA."
+            exit 1
+          fi
+
   what-if:
     name: Azure What-If
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    needs: guard
     runs-on: ubuntu-latest
     environment: infrastructure-plan
     permissions:
       contents: read
-      pull-requests: read
       id-token: write
     steps:
-      - name: Check out proposed infrastructure
-        uses: actions/checkout@v4
+      - name: Check out reviewed main commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          repository: ${{ github.event.pull_request.head.repo.full_name }}
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Verify Azure CLI supports ProviderNoRbac
@@ -50,7 +71,7 @@ jobs:
           PY
 
       - name: Sign in to Azure with OIDC
-        uses: azure/login@v2
+        uses: azure/login@814a0cba87cc67bdd2c5cb469183f1dbdad0e045
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
