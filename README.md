@@ -44,7 +44,9 @@ The local Telegram → n8n → PostgreSQL `/new` intake path passed one controll
 | Local PowerShell operator agent | Implemented; local installation pending | A Windows-local MCP stdio server provides fixed Git, Docker, Azure read-only, file-inspection and smoke-test tools. State-changing Git operations and tests require local Windows approval. It is not connected to PostgreSQL task persistence. |
 | Evaluation and self-improvement | Planned | Rubrics, evaluation workflows and controlled skill improvement remain future work. |
 
-The distinction be### Current savepoint — 28 December 2026
+The distinction between a committed implementation, a locally running prototype and a deployed Azure service is intentional. A repository scaffold or workflow definition does not mean that the corresponding service is operational.
+
+### Current savepoint — 28 December 2026
 
 - The controlled Telegram `/new` end-to-end acceptance test passed through the temporary Cloudflare Quick Tunnel.
 - Test task: `b75ac614-946e-41a3-bef8-3ddae330200a`; status `accepted`, approval required, no approval granted, no worker profile, dispatch generation `0`.
