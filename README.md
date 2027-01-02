@@ -191,7 +191,7 @@ The first Bicep baseline manages only the diagnostic setting for the VNet-integr
 
 The repository now includes:
 - Bicep build, lint and parameter compilation in GitHub Actions.
-- A pull-request What-If workflow using the `ProviderNoRbac` validation level and a read-only plan identity.
+- An owner-dispatched What-If workflow on a reviewed `main` commit using `ProviderNoRbac` and a read-only plan identity.
 - A manually triggered deployment workflow restricted to `main`, with a separate deployment identity and GitHub environment approval.
 - A PowerShell bootstrap script that previews the Azure OIDC identity, role and federation configuration before applying it.
 

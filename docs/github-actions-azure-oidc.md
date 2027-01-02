@@ -17,12 +17,18 @@ The workflows do not create or modify Azure resources until the deployment workf
 | Workflow | Trigger | Azure permission |
 |---|---|---|
 | Infrastructure validation | Infrastructure pull request and push to main/project dev branches | None |
-| Infrastructure What-If | Same-repository infrastructure pull request | Plan identity: Reader + What-If action only |
+| Infrastructure What-If | Owner dispatch from main with the reviewed commit SHA | Plan identity: Reader + What-If action only |
 | Deploy development infrastructure | Manual dispatch from main | Plan identity, then deployment identity after environment approval |
 
-The What-If workflow uses `pull_request_target` so the workflow definition and its permissions come from the trusted base branch. It checks out the pull request's Bicep files, but does not execute scripts or application code from that branch. Fork pull requests do not receive Azure credentials and are skipped.
+Pull request validation compiles and lints infrastructure without Azure credentials. The separate What-If workflow takes its definition and Bicep inputs from the same reviewed commit on the protected default branch. The repository owner must start a fresh dispatch with the full SHA. Keep the public repository's default Actions policy for `pull_request_target` in place.
 
-Keep the What-If workflow limited to declarative Bicep validation and Azure What-If. Do not add steps that execute scripts from the pull request.
+Existing pull requests into `main` can still show a startup failure from the old workflow until this change is on the default branch. Preserve that result as evidence of the policy block. If Azure evidence is needed before promotion, an authorized operator can check out the exact reviewed candidate locally and run the same read-only preview under an approved plan identity:
+
+```text
+az deployment group what-if --subscription <approved-subscription> --resource-group rg-aibuilder-dev-swe --validation-level ProviderNoRbac --template-file infrastructure/bicep/main.bicep --parameters infrastructure/bicep/parameters/dev.bicepparam
+```
+
+Record the candidate SHA and result in the release evidence. This preview covers the baseline diagnostics template. The Cloud worker workflow has its own image-bound What-If for the worker rollout.
 
 ## Azure identity design
 
@@ -30,7 +36,7 @@ Create two user-assigned managed identities in `rg-aibuilder-dev-swe`:
 
 | Identity | Purpose | Permissions |
 |---|---|---|
-| `id-aibuilder-github-plan-swe` | Pull request and pre-deployment What-If | Built-in Reader at resource-group scope plus custom `Microsoft.Resources/deployments/whatIf/action` at resource-group scope. No target-resource write permissions. |
+| `id-aibuilder-github-plan-swe` | Standalone and pre-deployment What-If | Built-in Reader at resource-group scope plus custom `Microsoft.Resources/deployments/whatIf/action` at resource-group scope. No target-resource write permissions. |
 | `id-aibuilder-github-deploy-swe` | Apply an approved deployment | Built-in Reader and explicit ARM deployment operations at resource-group scope; diagnostic-settings read/write only on the target ACA environment. |
 
 Do not reuse `id-aibuilder-runtime-swe` or `id-aibuilder-pull-swe`. CI/CD identities must remain separate from application runtime identities.
@@ -75,7 +81,7 @@ Add these environment variables:
 - `AZURE_SUBSCRIPTION_ID`: `f3f94f00-508f-4f61-ad9b-58755fcbd9cc`
 - `AZURE_RESOURCE_GROUP`: `rg-aibuilder-dev-swe`
 
-Do not require a reviewer for this environment. The plan identity is read-only on resources: Reader at resource-group scope plus the What-If action. The What-If command uses `--validation-level ProviderNoRbac`, which skips provider-level RBAC validation while previewing the template. The deployment identity alone has write permissions.
+Limit allowed deployment branches to `main` and exclude tags. The environment-based OIDC subject does not include the branch, so this restriction applies the branch boundary across workflows in the repository. The plan identity is read-only on resources and uses `ProviderNoRbac` for preview.
 
 ### `infrastructure-deploy`
 
@@ -95,18 +101,18 @@ After configuring Azure identities and GitHub environments:
 
 1. Open a pull request that changes a file under `infrastructure/bicep/`.
 2. Confirm **Bicep validation** passes.
-3. Confirm **Azure What-If** runs and displays the expected change set.
-4. Dispatch **Deploy development infrastructure** from `main`.
+3. After human promotion, dispatch **Infrastructure What-If** from `main` with the reviewed SHA and inspect the change set.
+4. When a deployment is intended, dispatch **Deploy development infrastructure** separately from `main`.
 5. Confirm the plan job completes.
 6. Confirm the deploy job waits for environment approval.
 7. Approve only after reviewing the What-If output.
 8. Verify the resulting Azure deployment and resource properties.
 
-Do not mark the checks as required until they have completed successfully at least once. Then add the stable **Bicep validation** and **Azure What-If** checks to the `main` ruleset.
+Treat the manual Azure What-If run as release evidence. It does not report a pull request status, and this change requires no ruleset update.
 
 ## Current limitations
 
-- The JSON ruleset file is in the repository, but GitHub currently reports no active rulesets and `main` is not protected. Import/activate it in repository settings.
+- Verify live branch and environment protections in GitHub before configuring Azure federation.
 - Azure identities, custom role definitions, role assignments and federated credentials are not created by these workflows.
 - GitHub environment variables and approval rules must be configured manually.
 - The deployment workflow targets the current development resource group only.
