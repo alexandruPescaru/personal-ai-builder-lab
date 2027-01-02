@@ -1,0 +1,8 @@
+**
+!managed.mjs
+!sandbox.mjs
+!worker.mjs
+!diagnostics.mjs
+!cloud/
+!cloud/*.mjs
+!cloud/package*.json

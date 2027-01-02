@@ -1,0 +1,8 @@
+{
+  "type": "object",
+  "properties": {
+    "module": { "type": "string" }
+  },
+  "required": ["module"],
+  "additionalProperties": false
+}

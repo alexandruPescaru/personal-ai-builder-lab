@@ -1,0 +1,10 @@
+{
+  "name": "lab-cloud-worker",
+  "private": true,
+  "dependencies": {
+    "@azure/identity": "4.14.1",
+    "@azure/storage-blob": "12.34.0",
+    "@azure/storage-queue": "12.32.0",
+    "@openai/codex": "0.180.0"
+  }
+}
